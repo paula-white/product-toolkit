@@ -1123,7 +1123,7 @@ code{{font:12px/1.4 ui-monospace,'SF Mono',Menlo,monospace;color:var(--soft)}}.d
 /* layout */
 .wrap{{display:grid;grid-template-columns:250px 1fr}}
 nav{{position:sticky;top:0;height:100vh;padding:40px 28px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}}
-nav .wm{{font:400 30px/.78 var(--d);text-transform:uppercase;letter-spacing:-.02em;margin-bottom:6px}}nav .wm span{{display:block}}
+nav .wm{{font:400 30px/.86 var(--d);letter-spacing:-.02em;margin-bottom:6px}}nav .wm span{{display:block}}
 nav .sub{{font:italic 20px/1 var(--ed);color:var(--acc);margin-bottom:36px}}
 nav a{{display:flex;align-items:baseline;gap:12px;color:var(--light);text-decoration:none;font:400 19px/1 var(--d);text-transform:uppercase;letter-spacing:.01em;padding:10px 16px;border-radius:999px;transition:none}}
 nav a em{{font:italic 15px var(--ed);color:var(--soft)}}nav a:hover{{color:var(--acc)}}
@@ -1184,7 +1184,7 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .mo{{display:grid;grid-template-columns:330px 46px 1fr;gap:18px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}}.mo code{{color:var(--light)}}.mo span{{color:var(--soft);font-size:12px}}
 .track{{position:relative;height:22px}}.track:before{{content:"";position:absolute;left:0;right:0;top:10px;border-top:1px dashed var(--line)}}
 .track i{{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);transition:left var(--d) var(--e)}}.mo:hover .track i,.playall .track i{{left:calc(100% - 20px)}}
-footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/.75 var(--d);text-transform:uppercase;letter-spacing:-.02em}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
+footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/.84 var(--d);letter-spacing:-.02em}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
 @media(prefers-reduced-motion:reduce){{.track i{{transition:none}}}}
 @media(max-width:1000px){{.effect{{grid-template-columns:1fr}}.effect-sw{{grid-template-columns:repeat(2,1fr)}}.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
 main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}}}
