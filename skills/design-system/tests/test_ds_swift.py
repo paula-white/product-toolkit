@@ -78,6 +78,10 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("The one card shadow.", self.html)
         self.assertIn("6 colours, plus 1 for effects.", self.html)
 
+    def test_symbols_are_listed_in_an_icon_library(self):
+        self.assertIn("chevron.right", {r["value"] for r in self.inv["symbols"]})
+        self.assertIn('id="icons"', self.html)
+
     def test_hidden_paths_are_left_out(self):
         files = {r["file"] for k in ("fonts", "colors") for r in self.inv[k]}
         self.assertFalse(any(f.startswith("Labs/") for f in files))

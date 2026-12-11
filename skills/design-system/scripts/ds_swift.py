@@ -19,8 +19,10 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
 
 SKIP_DIRS = {"build", ".build", "DerivedData", "Pods", "Carthage", ".git", "node_modules"}
@@ -301,6 +303,12 @@ def scan_file(path, rel, text, inv):
             add("fonts", ln, "computed", snip(ln), family=fam, size=None, weight=weight, expr=sm.group(1).strip(), **flags)
         else:
             add("fonts", ln, size, snip(ln), family=fam, size=size, weight=weight, **flags)
+
+    # SF Symbols, wherever a symbol name is written: Image(systemName:), Label(systemImage:), or passed along.
+    for m in re.finditer(r"\b(?:systemName|systemImage)\s*:\s*([^)\n]*)", text):
+        ln = line_of(text, m.start())
+        for nm in re.findall(r'"([a-z0-9][\w.]*)"', m.group(1)):
+            add("symbols", ln, nm, snip(ln), view=view_of(m.start()))
 
     # Colours: literal constructors anywhere (skip token definition lines).
     def_lines = {r["line"] for r in inv["token_defs"] if r["file"] == rel}
@@ -651,6 +659,40 @@ def misused(token, files, rule):
     return sorted(f for f in files if not any(fnmatch.fnmatch(f, g) for g in allowed))
 
 
+def png_size(path):
+    """Width and height from a PNG's header."""
+    with open(path, "rb") as fh:
+        head = fh.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def render_symbols(names, weight_of, out):
+    """Draws each SF Symbol to out/icons/<name>.png with the Swift helper. macOS only; returns the names drawn."""
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "render_symbols.swift")
+    if sys.platform != "darwin" or not os.path.exists(helper):
+        return set()
+    env = dict(os.environ)
+    if os.path.isdir("/Applications/Xcode.app/Contents/Developer"):
+        env.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    tmp = tempfile.mkdtemp()
+    try:
+        # Compiled once per version of the helper, then reused.
+        binary = os.path.join(tempfile.gettempdir(), f"ds_render_symbols_{int(os.path.getmtime(helper))}")
+        if not os.path.exists(binary) and subprocess.run(["xcrun", "swiftc", "-O", helper, "-o", binary], env=env, capture_output=True).returncode:
+            return set()
+        os.makedirs(os.path.join(out, "icons"), exist_ok=True)
+        subprocess.run([binary, tmp] + [f"{n}:{weight_of.get(n, 'regular')}" for n in names], capture_output=True)
+        drawn = set()
+        for n in names:
+            src = os.path.join(tmp, f"{n}-{weight_of.get(n, 'regular')}.png")
+            if os.path.exists(src):
+                shutil.move(src, os.path.join(out, "icons", f"{n}.png"))
+                drawn.add(n)
+        return drawn
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def render_html(data, root, out, usage, used_in, brand=None, system=None):
     import html as H
     import shutil
@@ -908,6 +950,28 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     sec.append(("type", "Typography", (f"{len(all_cnt)} sizes.", "A scale needs about eight."),
                 f'<div class="cols">{bars}</div>' + "".join(blocks)))
 
+    # ---- icons
+    syms = data.get("symbols", [])
+    if syms:
+        uses = Counter(r["value"] for r in syms)
+        weight_of = {}
+        for r in fonts:
+            if r.get("icon") and r.get("sample") and not r["sample"].startswith("{"):
+                weight_of.setdefault(r["sample"], r.get("weight") or "regular")
+        drawn = render_symbols(sorted(uses), weight_of, out)
+        cards = []
+        for nm, c in sorted(uses.items(), key=lambda x: (-x[1], x[0])):
+            where = sorted({place(r) for r in syms if r["value"] == nm})
+            pic = (f'<img src="icons/{e(nm)}.png" alt="" width="{png_size(os.path.join(out, "icons", nm + ".png"))[0] * .5:.0f}">' if nm in drawn
+                   else f'<span>{e(SYMBOL_GLYPHS.get(nm, "◻︎"))}</span>')
+            cards.append(f'<div class="sym"><div class="glyph">{pic}</div><code>{e(nm)}</code><span>×{c} · {e(", ".join(where[:2]))}{" +" + str(len(where) - 2) if len(where) > 2 else ""}</span></div>')
+        scale = (system or {}).get("icons", {})
+        scale_html = "".join(f'<div class="isz"><b>{e(str(v.get("size")))}</b><span>{e(k)} · {e(v.get("weight", ""))}</span><p>{e(v.get("use", ""))}</p></div>'
+                             for k, v in scale.items() if isinstance(v, dict))
+        sec.append(("icons", "Icons", (f"{len(uses)} SF Symbols.", "Drawn from the real set." if drawn else "Names from the code."),
+                    (f'<h3>Sizes <em>{len(scale)}</em></h3><div class="iszs">{scale_html}</div>' if scale_html else "")
+                    + f'<h3>Library <em>{len(uses)}</em></h3><div class="syms">{"".join(cards)}</div>'))
+
     # ---- spacing
     tot, acc, core = sum(sp.values()), 0, 0
     for v, c in sp.most_common():
@@ -1021,6 +1085,9 @@ h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color
 .spec{{display:grid;grid-template-columns:150px 1fr 170px;gap:24px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--line)}}
 .sz b{{font:400 28px/1 var(--d);color:var(--acc);margin-right:8px}}.sz span{{font-size:12px;color:var(--soft)}}.sz .pill{{margin-top:6px}}
 .txt{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}}.eg{{display:flex;flex-direction:column;gap:8px;min-width:0}}
+.syms{{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}}.sym{{background:var(--card);border-radius:20px;padding:22px 16px 16px;display:flex;flex-direction:column;gap:4px}}
+.sym .glyph{{height:56px;display:flex;align-items:center;margin-bottom:12px}}.sym img{{height:auto}}.sym .glyph span{{font-size:36px}}.sym span{{font-size:12px;color:var(--soft)}}
+.iszs{{display:flex;flex-wrap:wrap;gap:12px}}.isz{{background:var(--card);border-radius:20px;padding:20px 22px;min-width:180px}}.isz b{{font:400 44px/1 var(--d);color:var(--acc)}}.isz span{{display:block;margin-top:8px;font:italic 18px var(--ed)}}.isz p{{margin:6px 0 0;font-size:12px;color:var(--soft)}}
 .ics{{flex-direction:row;flex-wrap:wrap;gap:26px;align-items:flex-end}}.ic{{display:inline-flex;flex-direction:column;align-items:center;gap:8px;line-height:1}}.ic code{{font-size:10.5px}}.wh{{font-size:11px;color:var(--soft);text-align:right}}
 /* spacing */
 .bars{{display:flex;flex-direction:column;gap:7px}}.bar{{display:grid;grid-template-columns:44px 310px 46px auto;gap:14px;align-items:center}}

@@ -412,6 +412,15 @@
    "code": ".animation(.spring(response: 0.4, dampingFraction: 0.8), value: expanded)"
   }
  ],
+ "symbols": [
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 31,
+   "value": "chevron.right",
+   "code": "Image(systemName: \"chevron.right\")",
+   "view": "SettingsView"
+  }
+ ],
  "token_usage": {
   "AppFont.display": {
    "uses": 2,
