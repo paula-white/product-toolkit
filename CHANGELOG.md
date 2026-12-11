@@ -9,6 +9,7 @@
 - `design-system.json` can name a `primary` colour and `restricted` tokens (allowed paths, label, reason). Restricted colours get their own group, one block per shared rule; the audit flags them anywhere else.
 - `functional` types in `design-system.json` (named black/white strengths for glass, shadows, borders) get their own section, out of the palette.
 - Inline colours in exception folders are left off the page.
+- Naming section in best-practices.md (primitive vs semantic tokens, role names, on- pairs, scale patterns, word order, casing); Propose suggests names.
 - Shadows wrapped in a helper (a named elevation) are found and labelled with the helper's name.
 - Opacities in exception folders are left off the page and out of drift checks.
 - `hidden` accepts `view:Name` to leave out one view inside a file.

@@ -32,7 +32,9 @@ Spot-check at least three findings by opening the code before reporting them. Th
 
 Turn the inventory into a proposed system: colours (primitive and semantic names), type scale, spacing scale, radii, shadows, opacity steps, motion presets, plus **exceptions**: files or patterns that are deliberately outside the system (expressive or brand moments, generated art, animation physics).
 
-Read `references/best-practices.md` first: benchmarks from Apple's HIG, Material 3 and WCAG (about 6–10 type sizes, a 4pt grid with 8pt rhythm, 3–5 radii, 4–6 opacity steps, 2–4 icon sizes, contrast and touch-target minimums). Say where the proposal follows them and where it departs on purpose.
+Read `references/best-practices.md` first: benchmarks from Apple's HIG, Material 3 and WCAG (naming, about 6–10 type sizes, a 4pt grid with 8pt rhythm, 3–5 radii, 4–6 opacity steps, 2–4 icon sizes, contrast and touch-target minimums). Say where the proposal follows them and where it departs on purpose.
+
+Propose names too, following the Naming section: primitives for raw values, semantic tokens for jobs, one scale pattern per category. Show current name → suggested name, and treat renaming as its own step (it touches every screen).
 
 After any change to the system, re-run extract so the page stays current.
 

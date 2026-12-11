@@ -57,3 +57,17 @@ Sources: Apple Human Interface Guidelines (iOS), Material Design 3, WCAG 2.2.
 - **Durations of about 100–500ms** for interface changes: short for small things (a toggle), longer for big ones (a sheet).
 - **A handful of named curves or springs**, reused, rather than a new one per animation.
 - **Respect Reduce Motion:** swap movement for a fade, or stop it.
+
+## Naming
+
+Sources: W3C Design Tokens Community Group format, Material Design 3 tokens, Apple's semantic UI colours, Salesforce Lightning design tokens.
+
+- **Two layers.** *Primitives* name the raw value (`yellow500`, `brandYellow`, `space16`). *Semantic tokens* name the job (`accent`, `textSecondary`, `surfaceRaised`) and point at a primitive. Screens use semantic tokens only, so a value can change in one place without touching screens.
+- **Name by role, not by value or look.** `textSecondary`, not `white70`; `borderSubtle`, not `grey15`. A name that states the value is wrong the day the value changes. Apple does this with `label`, `secondaryLabel`, `systemBackground`.
+- **Pairs for content on a surface.** Material names the colour for content that sits on a colour with `on`: `primary` / `onPrimary`, `surface` / `onSurface`. It makes contrast pairs explicit.
+- **One scale pattern per category, applied everywhere.** Numbers (`space4`, `space8`, the value or a step index), t-shirt sizes (`sm`, `md`, `lg`) or roles (`body`, `caption`). Don't mix patterns within a category, and say which one each category uses.
+- **A fixed word order:** category → role → variant → state. `colorTextSecondary`, `buttonPrimaryPressed`, `radiusLarge`. Whatever the order, keep it.
+- **States as suffixes:** `Pressed`, `Disabled`, `Selected`, `Focused`.
+- **Platform casing.** camelCase in Swift (`textSecondary`), kebab-case in CSS custom properties (`--text-secondary`), dot paths in token files (`color.text.secondary`). The same name, written the platform's way.
+- **Short and plain.** No abbreviations a newcomer can't read (`txtSec`), no brand jokes in token names: the copy can be funny, the tokens shouldn't be.
+- **Exceptions say so.** Effect-only or one-off values get a name that warns (`highlightEffect`, `effectGlow`), so nobody mistakes them for palette.
