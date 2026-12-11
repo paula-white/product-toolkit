@@ -707,7 +707,7 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     sec.append(("colour", "Colour", (f"{len(palette)} colours" + (f", plus {len(effect_cards)} for effects." if effect_cards else "."), f"{len(unused_c)} never used." if unused_c else "All of them in use."),
                 f'<div class="swatches">{"".join(cards)}</div>{effects_html}'
                 f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose.</p><div class="minis">{lit_cards}</div>'
-                f'<h3>System colours <em>{sum(sysc.values())}</em></h3><p class="note">Black and white at assorted opacities: scrims, shadows, overlays.</p><div class="minis">{sys_cards}</div>'))
+                f'<h3>System colours <em>{sum(sysc.values())}</em></h3><p class="note">Functional, not part of the palette: black and white for contrast, scrims, shadows and overlays.</p><div class="minis">{sys_cards}</div>'))
 
     # ---- type
     specimen = brand.get("specimen") or "The quick brown fox jumps over the lazy dog"
