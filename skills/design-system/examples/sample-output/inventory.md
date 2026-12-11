@@ -81,7 +81,7 @@ Hex values written inline rather than through a token.
 
 **Used once:** AppFont.display 40 at `Screens/HomeView.swift:9`, system 13 at `Screens/HomeView.swift:41`, AppFont.display 34 at `Screens/SettingsView.swift:9`, system 15 at `Screens/SettingsView.swift:15`, system 13 semibold at `Screens/SettingsView.swift:32`
 
-**Dynamic Type:** 7 fixed-size system fonts vs 0 text styles. Fixed sizes don't grow with the reader's text-size setting.
+**Dynamic Type:** 2 text styles follow the reader's text size; 6 are fixed (system). Icons excluded.
 
 ## Spacing (padding + stack spacing)
 

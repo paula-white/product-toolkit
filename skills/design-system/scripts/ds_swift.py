@@ -191,42 +191,69 @@ def scan_file(path, rel, text, inv):
     strings = dict(re.findall(r'static\s+let\s+(\w+)\s*(?::\s*String)?\s*=\s*"([^"]+)"', text))
     for m in re.finditer(r"static\s+func\s+(\w+)\s*\(\s*size\s*:", text):
         ln = line_of(text, m.start())
-        cm = re.search(r'\.custom\(\s*("?)([\w.\-]+)"?', text[m.end():m.end() + 400])
+        body = text[m.end():m.end() + 400].split("static ")[0]
+        cm = re.search(r'\.custom\(\s*("?)([\w.\-]+)"?', body)
         face = (cm.group(2) if cm.group(1) else strings.get(cm.group(2).split(".")[-1], cm.group(2))) if cm else ""
-        add("token_defs", ln, f"{owner(m.start())}.{m.group(1)}(size:)", snip(ln), kind="font-family", resolved=face)
+        scales = bool(cm) and "fixedSize" not in body or bool(re.search(r"\.system\(\s*\.", body))
+        add("token_defs", ln, f"{owner(m.start())}.{m.group(1)}(size:)", snip(ln), kind="font-family", resolved=face, scales=scales)
     for name, val in strings.items():
         if re.search(r"font|postscript", name, re.I):
             inv["font_names"].append({"file": rel, "line": 0, "value": f"{owner(text.find(name))}.{name}", "code": "", "resolved": val})
 
     # Fonts.
+    def is_icon(ln):
+        """A .font on an SF Symbol sizes an icon, not text."""
+        for back in range(0, 5):
+            row = raw[ln - 1 - back] if ln - 1 - back >= 0 else ""
+            if "Image(systemName" in row:
+                return True
+            if re.search(r"\b(Text|Label|TextField|TextEditor|Button)\(", row):
+                return False
+        return False
+
+    def font_scales(inner_s):
+        """True if the font follows the reader's text size; None if it depends on a helper."""
+        if inner_s.startswith((".system(.", "Font.system(.")) or re.fullmatch(r"\.?[a-z][a-zA-Z0-9]*", inner_s):
+            return True
+        if inner_s.startswith((".system(", "Font.system(")):
+            return False
+        if inner_s.startswith(".custom("):
+            return "fixedSize" not in inner_s
+        return None
+
     for m in re.finditer(r"\.font\(", text):
         inner = balanced(text, m.end() - 1)
         if inner is None:
             continue
         ln = line_of(text, m.start())
         inner_s = " ".join(inner.split())
+        flags = {"icon": is_icon(ln), "scales": font_scales(inner_s)}
         sm = re.search(r"size:\s*([^,)]+)", inner_s)
         size = safe_arith(sm.group(1)) if sm else None
         wm = re.search(r"weight:\s*\.(\w+)", inner_s)
         weight = wm.group(1) if wm else None
+        if re.match(r"(?:Font)?\.system\(\s*\.(\w+)", inner_s):
+            st = re.match(r"(?:Font)?\.system\(\s*\.(\w+)", inner_s).group(1)
+            add("fonts", ln, f"textstyle:.{st}", snip(ln), family="text-style", size=None, weight=weight, **flags)
+            continue
         if inner_s.startswith(".system(") or inner_s.startswith("Font.system("):
             fam = "system"
         elif "?" in inner_s and ":" in inner_s and not inner_s.startswith((".system(", ".custom(")):
-            add("fonts", ln, "conditional", snip(ln), family="conditional", size=None, weight=None, expr=inner_s[:80])
+            add("fonts", ln, "conditional", snip(ln), family="conditional", size=None, weight=None, expr=inner_s[:80], **flags)
             continue
         elif inner_s.startswith(".custom("):
             nm = re.match(r'\.custom\(\s*"?([\w.\-]+)"?', inner_s)
             fam = "custom:" + (nm.group(1) if nm else "?")
         elif re.match(r"\.?([a-z][a-zA-Z]*)$", inner_s.lstrip(".")) and "(" not in inner_s:
-            add("fonts", ln, f"textstyle:.{inner_s.lstrip('.')}", snip(ln), family="text-style", size=None, weight=None)
+            add("fonts", ln, f"textstyle:.{inner_s.lstrip('.')}", snip(ln), family="text-style", size=None, weight=None, **flags)
             continue
         else:
             fm = re.match(r"([\w.]+?)\s*\(", inner_s)
             fam = fm.group(1) if fm else inner_s[:40]
         if sm and size is None:
-            add("fonts", ln, "computed", snip(ln), family=fam, size=None, weight=weight, expr=sm.group(1).strip())
+            add("fonts", ln, "computed", snip(ln), family=fam, size=None, weight=weight, expr=sm.group(1).strip(), **flags)
         else:
-            add("fonts", ln, size, snip(ln), family=fam, size=size, weight=weight)
+            add("fonts", ln, size, snip(ln), family=fam, size=size, weight=weight, **flags)
 
     # Colours: literal constructors anywhere (skip token definition lines).
     def_lines = {r["line"] for r in inv["token_defs"] if r["file"] == rel}
@@ -418,10 +445,13 @@ def cmd_extract(args):
     md += histogram_md(lit_f, "Type sizes (all families)", key=lambda r: r["size"], tol=1)
     md += histogram_md(lit_f, "Type: family × size × weight",
                        key=lambda r: f"{r['family']} {fmt(r['size'])}" + (f" {r['weight']}" if r['weight'] else ""))
-    fixed_sys = [r for r in fonts if r["family"] == "system" and isinstance(r["size"], float)]
-    styles = [r for r in fonts if r["family"] == "text-style"]
-    md += ["**Dynamic Type:** " + f"{len(fixed_sys)} fixed-size system fonts vs {len(styles)} text styles. "
-           "Fixed sizes don't grow with the reader's text-size setting.", ""]
+    fam_scales = {d["value"].replace("(size:)", ""): d.get("scales") for d in inv["token_defs"] if d["kind"] == "font-family"}
+    text_fonts = [r for r in fonts if not r.get("icon")]
+    sc = lambda r: r.get("scales") if r.get("scales") is not None else fam_scales.get(r["family"])
+    fixed_t = [r for r in text_fonts if sc(r) is False]
+    scaling_t = [r for r in text_fonts if sc(r)]
+    md += [f"**Dynamic Type:** {len(scaling_t)} text styles follow the reader's text size; {len(fixed_t)} are fixed "
+           f"({', '.join(sorted({r['family'] for r in fixed_t})) or 'none'}). Icons excluded.", ""]
     compf = [r for r in fonts if r["value"] == "computed"]
     if compf:
         md += ["**Computed sizes** (scaled or variable, usually intentional): " +
@@ -647,9 +677,15 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
         if bad:
             findings.append(("Off limits", f"<code>{e(tok)}</code> is {e(rule.get('label', 'restricted'))} but appears in {e(', '.join(b.split('/')[-1] for b in bad))}.", "warn"))
     fonts = data.get("fonts", [])
-    fixed = [r for r in fonts if r["family"] == "system" and isinstance(r["size"], float)]
-    if fixed and not [r for r in fonts if r["family"] == "text-style"]:
-        findings.append(("Dynamic Type", f"{len(fixed)} system fonts have fixed sizes and none use text styles, so text ignores the reader's text-size setting.", "ask"))
+    fam_scales = {d["value"].replace("(size:)", ""): d.get("scales") for d in fam_defs}
+    sc = lambda r: r.get("scales") if r.get("scales") is not None else fam_scales.get(r["family"])
+    text_fonts = [r for r in fonts if not r.get("icon")]
+    fixed = [r for r in text_fonts if sc(r) is False]
+    scaling = [r for r in text_fonts if sc(r)]
+    if fixed and scaling:
+        findings.append(("Dynamic Type", f"{len(scaling)} text styles grow with the reader's text size but {len(fixed)} are fixed, so on larger settings some text grows and the text beside it doesn't.", "ask"))
+    elif fixed:
+        findings.append(("Dynamic Type", f"All {len(fixed)} text styles are fixed, so text ignores the reader's text-size setting.", "ask"))
 
     def drift_for(recs, tol, label):
         cnt = Counter(r["value"] for r in recs if isinstance(r["value"], float))

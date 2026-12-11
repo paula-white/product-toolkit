@@ -78,6 +78,15 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("The one card shadow.", self.html)
         self.assertIn("6 colours, plus 1 for effects.", self.html)
 
+    def test_dynamic_type_and_icons(self):
+        fonts = self.inv["fonts"]
+        icons = [r for r in fonts if r["icon"]]
+        self.assertEqual([r["size"] for r in icons], [13])  # the chevron in SettingsView
+        fam = {d["value"]: d["scales"] for d in self.inv["token_defs"] if d["kind"] == "font-family"}
+        self.assertTrue(fam["AppFont.display(size:)"])      # .custom(_:size:) follows Dynamic Type
+        self.assertTrue(all(r["scales"] is False for r in fonts if r["family"] == "system"))
+        self.assertIn("2 text styles grow with the reader's text size but 6 are fixed", self.html)
+
     def test_resolves_font_family_through_a_constant(self):
         fam = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "font-family"}
         self.assertEqual(fam["AppFont.display(size:)"], "Fraunces-Black")

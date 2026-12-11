@@ -78,7 +78,8 @@
    "value": "AppFont.display(size:)",
    "code": "static func display(size: CGFloat) -> Font {",
    "kind": "font-family",
-   "resolved": "Fraunces-Black"
+   "resolved": "Fraunces-Black",
+   "scales": true
   },
   {
    "file": "Design/Palette.swift",
@@ -86,7 +87,8 @@
    "value": "AppFont.body(size:)",
    "code": "static func body(size: CGFloat) -> Font {",
    "kind": "font-family",
-   "resolved": ""
+   "resolved": "",
+   "scales": false
   }
  ],
  "opacity": [
@@ -123,7 +125,9 @@
    "code": ".font(AppFont.display(size: 40))",
    "family": "AppFont.display",
    "size": 40.0,
-   "weight": null
+   "weight": null,
+   "icon": false,
+   "scales": null
   },
   {
    "file": "Screens/HomeView.swift",
@@ -132,7 +136,9 @@
    "code": ".font(.system(size: 17))",
    "family": "system",
    "size": 17.0,
-   "weight": null
+   "weight": null,
+   "icon": false,
+   "scales": false
   },
   {
    "file": "Screens/HomeView.swift",
@@ -141,7 +147,9 @@
    "code": ".font(.system(size: 17, weight: .semibold))",
    "family": "system",
    "size": 17.0,
-   "weight": "semibold"
+   "weight": "semibold",
+   "icon": false,
+   "scales": false
   },
   {
    "file": "Screens/HomeView.swift",
@@ -150,7 +158,9 @@
    "code": ".font(.system(size: 17, weight: .semibold))",
    "family": "system",
    "size": 17.0,
-   "weight": "semibold"
+   "weight": "semibold",
+   "icon": false,
+   "scales": false
   },
   {
    "file": "Screens/HomeView.swift",
@@ -159,7 +169,9 @@
    "code": ".font(.system(size: 13))",
    "family": "system",
    "size": 13.0,
-   "weight": null
+   "weight": null,
+   "icon": false,
+   "scales": false
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -168,7 +180,9 @@
    "code": ".font(AppFont.display(size: 34))",
    "family": "AppFont.display",
    "size": 34.0,
-   "weight": null
+   "weight": null,
+   "icon": false,
+   "scales": null
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -177,7 +191,9 @@
    "code": ".font(.system(size: 15))",
    "family": "system",
    "size": 15.0,
-   "weight": null
+   "weight": null,
+   "icon": false,
+   "scales": false
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -186,7 +202,9 @@
    "code": "Text(title).font(.system(size: 17))",
    "family": "system",
    "size": 17.0,
-   "weight": null
+   "weight": null,
+   "icon": false,
+   "scales": false
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -195,7 +213,9 @@
    "code": ".font(.system(size: 13, weight: .semibold))",
    "family": "system",
    "size": 13.0,
-   "weight": "semibold"
+   "weight": "semibold",
+   "icon": true,
+   "scales": false
   }
  ],
  "colors": [
