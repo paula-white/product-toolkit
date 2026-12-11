@@ -221,19 +221,66 @@ def scan_file(path, rel, text, inv):
             return "fixedSize" not in inner_s
         return None
 
+    def content_of(ln):
+        """What the font is set on: the text, the SF Symbol, or {variable} when it isn't a literal."""
+        for back in range(0, 5):
+            row = raw[ln - 1 - back] if ln - 1 - back >= 0 else ""
+            im = re.search(r'Image\(systemName:\s*(?:[^"?]*\?\s*)?"([\w.]+)"', row)
+            if im:
+                return im.group(1)
+            vi = re.search(r"Image\(systemName:\s*([\w.]+)", row)
+            if vi:
+                return "{" + vi.group(1) + "}"
+            tm = re.search(r'\b(?:Text|Button|Label)\(\s*(?:[^"()]*\?\s*)?"((?:[^"\\]|\\.)*)"', row)
+            if tm:
+                return re.sub(r"\\\(([^)]*)\)", lambda x: "1.0" if "version" in x.group(1).lower() else "12", tm.group(1))
+            vm = re.search(r"\b(?:Text|TextField|TextEditor)\(\s*([\w.$]+)", row)
+            if vm:
+                return "{" + vm.group(1).lstrip("$") + "}"
+            if back and row.strip() and not row.strip().startswith("."):
+                cm = re.match(r"\s*([a-z]\w*)\s*[({]?", row)
+                return "{" + cm.group(1) + "}" if cm else ""
+        return ""
+
+    spans = []
+    for vm in re.finditer(r"\bstruct\s+(\w+)[^{]*\{", text):
+        depth, i = 1, vm.end()
+        while depth and i < len(text):
+            depth += {"{": 1, "}": -1}.get(text[i], 0)
+            i += 1
+        spans.append((vm.start(), i, vm.group(1)))
+
+    def view_of(pos):
+        inside = [sp for sp in spans if sp[0] <= pos < sp[1]]
+        return max(inside)[2] if inside else ""
+
+    def is_emoji(sample):
+        if re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", sample):
+            return True
+        return bool(re.fullmatch(r"\{[\w.]*(?:emoji|symbol|pop\.text)\}", sample, re.I))
+
     for m in re.finditer(r"\.font\(", text):
         inner = balanced(text, m.end() - 1)
         if inner is None:
             continue
         ln = line_of(text, m.start())
         inner_s = " ".join(inner.split())
-        flags = {"icon": is_icon(ln), "scales": font_scales(inner_s)}
+        sample = content_of(ln)
+        icon = is_icon(ln)
+        flags = {"icon": icon, "scales": font_scales(inner_s), "sample": sample[:80],
+                 "view": view_of(m.start()), "emoji": not icon and is_emoji(sample)}
+        twm = re.fullmatch(r"(?:Font)?\.(\w+)\.weight\(\s*\.(\w+)\s*\)", inner_s)
+        if twm:
+            flags["scales"] = True
+            add("fonts", ln, f"textstyle:.{twm.group(1)}", snip(ln), family="text-style", size=None, weight=twm.group(2), **flags)
+            continue
         sm = re.search(r"size:\s*([^,)]+)", inner_s)
         size = safe_arith(sm.group(1)) if sm else None
         wm = re.search(r"weight:\s*\.(\w+)", inner_s)
         weight = wm.group(1) if wm else None
         if re.match(r"(?:Font)?\.system\(\s*\.(\w+)", inner_s):
             st = re.match(r"(?:Font)?\.system\(\s*\.(\w+)", inner_s).group(1)
+            flags["mono"] = "monospaced" in inner_s
             add("fonts", ln, f"textstyle:.{st}", snip(ln), family="text-style", size=None, weight=weight, **flags)
             continue
         if inner_s.startswith(".system(") or inner_s.startswith("Font.system("):
@@ -568,6 +615,12 @@ def cmd_audit(args):
 
 EASE = {"easeOut": "cubic-bezier(0,0,.58,1)", "easeIn": "cubic-bezier(.42,0,1,1)",
         "easeInOut": "cubic-bezier(.42,0,.58,1)", "linear": "linear"}
+TEXT_STYLES = {"largeTitle": 34, "title": 28, "title2": 22, "title3": 20, "headline": 17, "body": 17, "callout": 16,
+               "subheadline": 15, "footnote": 13, "caption": 12, "caption2": 11}
+SYMBOL_GLYPHS = {"xmark": "✕", "chevron.right": "›", "chevron.left": "‹", "chevron.down": "⌄", "chevron.up": "⌃",
+                 "arrow.right": "→", "arrow.left": "←", "heart": "♡", "heart.fill": "♥", "ellipsis": "…",
+                 "plus": "+", "minus": "−", "checkmark": "✓", "star": "☆", "star.fill": "★", "gearshape": "⚙︎",
+                 "magnifyingglass": "⌕", "person": "◯"}
 WEIGHTS = {"ultraLight": 100, "thin": 200, "light": 300, "regular": 400, "medium": 500,
            "semibold": 600, "bold": 700, "heavy": 800, "black": 900}
 NAMED = {"white": "#FFFFFF", "black": "#000000", "gray": "#8E8E93", "grey": "#8E8E93", "clear": "transparent"}
@@ -772,22 +825,84 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     # ---- type
     specimen = brand.get("specimen") or "The quick brown fox jumps over the lazy dog"
     drift_sizes = {v for v, _ in probable_drift(all_cnt, 1)}
-    by_face = defaultdict(list)
+    def place(r):
+        """A view name a person can read: PopBubble -> Pop bubble."""
+        v = r.get("view") or r["file"].split("/")[-1].replace(".swift", "")
+        words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", v)
+        return " ".join(words).capitalize() if words else v
+
+    def humanise(v):
+        """{milestone.count} -> Milestone count: what the text holds, when it's not written in the code."""
+        v = v.strip("{}").split(".")
+        v = " ".join(x for x in v[-2:] if x not in ("self", "rawValue"))
+        words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", v)
+        return "‹" + " ".join(words).lower() + "›" if words else "‹text›"
+
+    def where_cell(recs):
+        ws = sorted({place(r) for r in recs})
+        return f'<div class="wh">{e(", ".join(ws[:4]))}{" +" + str(len(ws) - 4) if len(ws) > 4 else ""}</div>'
+
+    by_face, icons, emoji = defaultdict(list), [], []
     for r in fonts:
-        if isinstance(r["size"], float):
+        st = r["value"].split(".")[-1] if r["family"] == "text-style" else None
+        if r.get("icon"):
+            icons.append(r)
+        elif r.get("emoji"):
+            emoji.append(r)
+        elif isinstance(r["size"], float):
             by_face[r["family"]].append(r)
-    blocks = []
+        elif st in TEXT_STYLES:
+            by_face["system"].append(dict(r, size=float(TEXT_STYLES[st]), style=st))
+    # One block per typeface, however the code reaches it (a token or the font's name).
+    faces = {}
     for fam, recs in sorted(by_face.items(), key=lambda x: -len(x[1])):
         label, stem = resolve_face(fam)
+        k = stem or "system"
+        if k in faces:
+            faces[k][2].extend(recs)
+        else:
+            faces[k] = [label, stem, list(recs)]
+    blocks = []
+    for label, stem, recs in sorted(faces.values(), key=lambda x: -len(x[2])):
         ff = f"'f-{stem}', serif" if stem else "-apple-system, 'SF Pro Text', system-ui, sans-serif"
-        cnt = Counter((r["size"], r.get("weight")) for r in recs)
+        key = lambda r: (r["size"], r.get("weight"), r.get("style"))
+        cnt = Counter(key(r) for r in recs)
         rows = []
-        for (size, weight), c in sorted(cnt.items(), key=lambda x: (-x[0][0], str(x[0][1]))):
-            where = sorted({r["file"].split("/")[-1].replace(".swift", "") for r in recs if r["size"] == size and r.get("weight") == weight})
-            rows.append(f'<div class="spec"><div class="sz"><b>{fmt(size)}</b><span>{e(weight or "regular")} · ×{c}</span>{pill("drift?", "drift") if size in drift_sizes else ""}</div>'
-                        f'<div class="txt" style="font-family:{ff};font-size:{size}px;font-weight:{WEIGHTS.get(weight or "regular", 400)}">{e(specimen)}</div>'
-                        f'<div class="wh">{e(", ".join(where[:3]))}{" +" + str(len(where) - 3) if len(where) > 3 else ""}</div></div>')
-        blocks.append(f'<h3>{e(label)} <em>{len(recs)}</em></h3>' + "".join(rows))
+        for k, c in sorted(cnt.items(), key=lambda x: (-x[0][0], str(x[0][1]), str(x[0][2]))):
+            size, weight, style = k
+            these = [r for r in recs if key(r) == k]
+            real = list(dict.fromkeys(r["sample"] for r in these if r.get("sample") and not r["sample"].startswith("{")))
+            var = list(dict.fromkeys(humanise(r["sample"]) for r in these if r.get("sample", "").startswith("{")))
+            shown = (real + var)[:3] or [specimen]
+            mono = any(r.get("mono") for r in these)
+            fam_css = "ui-monospace, 'SF Mono', Menlo, monospace" if mono else ff
+            lines = "".join(f'<div class="txt" style="font-family:{fam_css};font-size:{size}px;font-weight:{WEIGHTS.get(weight or "regular", 400)}">{e(t)}</div>' for t in shown)
+            tag = pill(style, "ask") if style else ""
+            rows.append(f'<div class="spec"><div class="sz"><b>{fmt(size)}</b><span>{e(weight or "regular")} · ×{c}</span>{tag}{pill("drift?", "drift") if size in drift_sizes and not style else ""}</div>'
+                        f'<div class="eg">{lines}</div>{where_cell(these)}</div>')
+        styled = any(r.get("style") for r in recs)
+        blocks.append(f'<h3>{e(label)} <em>{len(recs)}</em></h3>'
+                      + ('<p class="note">Rows tagged with a text style grow with the reader\'s text size; the size shown is the default. ‹Angle brackets› mark text that comes from data.</p>' if styled else "")
+                      + "".join(rows))
+
+    def icon_rows(recs, as_emoji=False):
+        key = lambda r: (r["size"], r.get("weight"))
+        cnt = Counter(key(r) for r in recs if isinstance(r["size"], float))
+        rows = []
+        for k, c in sorted(cnt.items(), key=lambda x: (-x[0][0], str(x[0][1]))):
+            size, weight = k
+            these = [r for r in recs if key(r) == k]
+            names = list(dict.fromkeys(r.get("sample") or "?" for r in these))
+            if as_emoji:
+                show = "".join(f'<span class="ic" style="font-size:{size}px">{e(n) if not n.startswith("{") else "🙂"}</span>' for n in names[:4])
+            else:
+                show = "".join(f'<span class="ic" style="font-size:{size}px;font-weight:{WEIGHTS.get(weight or "regular", 400)}">{e(SYMBOL_GLYPHS.get(n, "◻︎"))}<code>{e(n) if not n.startswith("{") else "varies"}</code></span>' for n in names[:5])
+            rows.append(f'<div class="spec"><div class="sz"><b>{fmt(size)}</b><span>{e(weight or "regular")} · ×{c}</span></div><div class="eg ics">{show}</div>{where_cell(these)}</div>')
+        return "".join(rows)
+    if icons:
+        blocks.append(f'<h3>Icons · SF Symbols <em>{len(icons)}</em></h3><p class="note">Sized with <code>.font</code>, but not text. The glyphs are stand-ins for the SF Symbol named under each.</p>' + icon_rows(icons))
+    if emoji:
+        blocks.append(f'<h3>Emoji <em>{len(emoji)}</em></h3><p class="note">Content, not type: sized to read as pictures.</p>' + icon_rows(emoji, True))
     mx = max(all_cnt.values() or [1])
     bars = "".join(f'<div class="col"><i style="height:{c / mx * 100}%"></i><b>{fmt(v)}</b></div>' for v, c in sorted(all_cnt.items()))
     sec.append(("type", "Typography", (f"{len(all_cnt)} sizes.", "A scale needs about eight."),
@@ -905,7 +1020,8 @@ h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color
 .col i{{width:100%;background:var(--acc);border-radius:8px 8px 3px 3px;min-height:4px}}.col b{{position:absolute;bottom:-24px;font:italic 400 16px var(--ed);color:var(--soft)}}
 .spec{{display:grid;grid-template-columns:150px 1fr 170px;gap:24px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--line)}}
 .sz b{{font:400 28px/1 var(--d);color:var(--acc);margin-right:8px}}.sz span{{font-size:12px;color:var(--soft)}}.sz .pill{{margin-top:6px}}
-.txt{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15}}.wh{{font-size:11px;color:var(--soft);text-align:right}}
+.txt{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}}.eg{{display:flex;flex-direction:column;gap:8px;min-width:0}}
+.ics{{flex-direction:row;flex-wrap:wrap;gap:26px;align-items:flex-end}}.ic{{display:inline-flex;flex-direction:column;align-items:center;gap:8px;line-height:1}}.ic code{{font-size:10.5px}}.wh{{font-size:11px;color:var(--soft);text-align:right}}
 /* spacing */
 .bars{{display:flex;flex-direction:column;gap:7px}}.bar{{display:grid;grid-template-columns:44px 310px 46px auto;gap:14px;align-items:center}}
 .bar b{{font:400 20px/1 var(--d);text-align:right}}.bar i{{display:block;height:18px;min-width:3px;background:var(--acc);border-radius:999px}}.bar span{{color:var(--soft);font-size:12px}}.bar .pill{{justify-self:start}}

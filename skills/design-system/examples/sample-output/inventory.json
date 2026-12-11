@@ -127,7 +127,10 @@
    "size": 40.0,
    "weight": null,
    "icon": false,
-   "scales": null
+   "scales": null,
+   "sample": "Good evening",
+   "view": "HomeView",
+   "emoji": false
   },
   {
    "file": "Screens/HomeView.swift",
@@ -138,7 +141,10 @@
    "size": 17.0,
    "weight": null,
    "icon": false,
-   "scales": false
+   "scales": false,
+   "sample": "Pick up where you left off.",
+   "view": "HomeView",
+   "emoji": false
   },
   {
    "file": "Screens/HomeView.swift",
@@ -149,7 +155,10 @@
    "size": 17.0,
    "weight": "semibold",
    "icon": false,
-   "scales": false
+   "scales": false,
+   "sample": "",
+   "view": "HomeView",
+   "emoji": false
   },
   {
    "file": "Screens/HomeView.swift",
@@ -160,7 +169,10 @@
    "size": 17.0,
    "weight": "semibold",
    "icon": false,
-   "scales": false
+   "scales": false,
+   "sample": "{title}",
+   "view": "BookCard",
+   "emoji": false
   },
   {
    "file": "Screens/HomeView.swift",
@@ -171,7 +183,10 @@
    "size": 13.0,
    "weight": null,
    "icon": false,
-   "scales": false
+   "scales": false,
+   "sample": "Chapter 4",
+   "view": "BookCard",
+   "emoji": false
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -182,7 +197,10 @@
    "size": 34.0,
    "weight": null,
    "icon": false,
-   "scales": null
+   "scales": null,
+   "sample": "Settings",
+   "view": "SettingsView",
+   "emoji": false
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -193,7 +211,10 @@
    "size": 15.0,
    "weight": null,
    "icon": false,
-   "scales": false
+   "scales": false,
+   "sample": "Version 2.1",
+   "view": "SettingsView",
+   "emoji": false
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -204,7 +225,10 @@
    "size": 17.0,
    "weight": null,
    "icon": false,
-   "scales": false
+   "scales": false,
+   "sample": "{title}",
+   "view": "SettingsView",
+   "emoji": false
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -215,7 +239,10 @@
    "size": 13.0,
    "weight": "semibold",
    "icon": true,
-   "scales": false
+   "scales": false,
+   "sample": "chevron.right",
+   "view": "SettingsView",
+   "emoji": false
   }
  ],
  "colors": [
