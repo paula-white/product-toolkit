@@ -11,7 +11,9 @@ Most design system tools assume you start with a system. This skill is for produ
 3. **Audit.** Checks new code against the agreed system and flags hardcoded values, with the nearest token to use instead. Only looks at lines that changed.
 4. **Refactor.** Only when you ask, one screen at a time.
 
-The extract step also generates a docs page that wears your product's brand. It takes its colours from your tokens and its fonts from your font files. Hover the motion rows to play your animations.
+Rules that live in your head can live in the system too: name a primary colour, or keep a colour for one job (say, an animated background) and the audit flags it anywhere else.
+
+The extract step also generates a docs page that wears your product's brand. Each token shows the description from its code comment. It takes its colours from your tokens and its fonts from your font files. Hover the motion rows to play your animations.
 
 ![The generated docs page for a sample app: overview and health check](examples/overview.png)
 

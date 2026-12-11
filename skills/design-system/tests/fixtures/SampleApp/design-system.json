@@ -1,0 +1,13 @@
+{
+  "primary": "Palette.coral",
+  "restricted": {
+    "Palette.glow": {
+      "label": "Effect only",
+      "why": "Gives the streak animation its warmth. Not a palette colour.",
+      "only": [
+        "Motion/*",
+        "*/Motion/*"
+      ]
+    }
+  }
+}

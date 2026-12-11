@@ -6,6 +6,7 @@
    "value": "Palette.ink",
    "code": "static let ink = Color(red: 28.0 / 255.0, green: 27.0 / 255.0, blue: 34.0 / 255.0)",
    "kind": "color",
+   "doc": "",
    "resolved": "#1C1B22"
   },
   {
@@ -14,6 +15,7 @@
    "value": "Palette.paper",
    "code": "static let paper = Color(hex: \"FAF6EE\")",
    "kind": "color",
+   "doc": "",
    "resolved": "#FAF6EE"
   },
   {
@@ -22,6 +24,7 @@
    "value": "Palette.paperWarm",
    "code": "static let paperWarm = Color(hex: \"FBF5EC\")",
    "kind": "color",
+   "doc": "Deliberately almost identical to paper.",
    "resolved": "#FBF5EC"
   },
   {
@@ -30,6 +33,7 @@
    "value": "Palette.coral",
    "code": "static let coral = Color(hex: \"FF6B5B\")",
    "kind": "color",
+   "doc": "",
    "resolved": "#FF6B5B"
   },
   {
@@ -38,6 +42,7 @@
    "value": "Palette.teal",
    "code": "static let teal = Color(hex: \"1FB5A8\")",
    "kind": "color",
+   "doc": "",
    "resolved": "#1FB5A8"
   },
   {
@@ -46,11 +51,21 @@
    "value": "Palette.plum",
    "code": "static let plum = Color(hex: \"6B3FA0\")",
    "kind": "color",
+   "doc": "Defined and never used.",
    "resolved": "#6B3FA0"
   },
   {
    "file": "Design/Palette.swift",
-   "line": 18,
+   "line": 15,
+   "value": "Palette.glow",
+   "code": "static let glow = Color(hex: \"FFD23F\")",
+   "kind": "color",
+   "doc": "Glow behind the reading streak animation. Effect only: never for text or buttons.",
+   "resolved": "#FFD23F"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 21,
    "value": "AppFont.display(size:)",
    "code": "static func display(size: CGFloat) -> Font {",
    "kind": "font-family",
@@ -58,7 +73,7 @@
   },
   {
    "file": "Design/Palette.swift",
-   "line": 22,
+   "line": 25,
    "value": "AppFont.body(size:)",
    "code": "static func body(size: CGFloat) -> Font {",
    "kind": "font-family",
@@ -358,6 +373,10 @@
    "uses": 1,
    "files": 1
   },
+  "Palette.glow": {
+   "uses": 1,
+   "files": 1
+  },
   "Palette.ink": {
    "uses": 3,
    "files": 2
@@ -375,5 +394,5 @@
    "files": 1
   }
  },
- "files_scanned": 3
+ "files_scanned": 4
 }

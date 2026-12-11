@@ -19,6 +19,8 @@ python3 <skill dir>/scripts/ds_swift.py extract <repo> --out <scratch dir>
 
 Writes `inventory.md` (read this), `inventory.json` (every occurrence, with file:line) and `index.html`: a docs page styled in the product's own colours and fonts, taken from its tokens. Pass `--brand brand.json` (`name`, `wordmark` lines, `mark`, `specimen`) to set the wordmark and copy. Preview with `python3 -m http.server` in the out folder. Tests and build folders are skipped; add `--exclude 'glob'` for anything else.
 
+Token descriptions come from the `///` comments above each token, so the code stays the source of truth. If the project has a `design-system.json`, the page shows the primary colour first and restricted colours in their own group.
+
 Then read `references/judgement.md` and write the user a short summary, not the raw inventory:
 - What already exists and how well it's adopted (tokens, shared components).
 - The handful of findings that matter most, each with numbers and file:line.
@@ -33,7 +35,7 @@ Turn the inventory into a proposed system: colours (primitive and semantic names
 Derive scales from what the product already uses most. Don't impose a textbook 4/8pt grid or a stock type ramp. Present each decision as a choice with the evidence ("17 ×16 and 18 ×15 are both doing body text: keep one?"). Wait for answers.
 
 Once agreed, write two files into the project (only with the user's go-ahead):
-- `design-system.json`: machine-readable, used by the audit. Start from `templates/design-system.json`.
+- `design-system.json`: machine-readable, used by the audit and the docs page. Start from `templates/design-system.json`. Besides scales and exceptions it can name a `primary` colour and `restricted` tokens: colours kept for one job (like an effect), with `label`, `why` and the `only` paths where they're allowed.
 - `DESIGN-SYSTEM.md`: the human version: each token, what it's for, when to break the rules. Start from `templates/DESIGN-SYSTEM.md`.
 
 ### 3. Audit (ongoing)
@@ -42,7 +44,7 @@ Once agreed, write two files into the project (only with the user's go-ahead):
 python3 <skill dir>/scripts/ds_swift.py audit <repo> --tokens <repo>/design-system.json [--base main]
 ```
 
-Checks only lines added since `--base` (default HEAD, uncommitted work and untracked files included). Flags colour literals (naming the matching or nearest token), type sizes, spacing and radii outside the scales. Exit code 1 when anything is flagged.
+Checks only lines added since `--base` (default HEAD, uncommitted work and untracked files included). Flags colour literals (naming the matching or nearest token), type sizes, spacing and radii outside the scales, and restricted tokens used outside their allowed paths (checked even inside exceptions). Exit code 1 when anything is flagged.
 
 Report findings in three groups: **fix** (clearly drift), **ask** (could be deliberate), **system gap** (a new value that's justified and the system should grow to include it). A gap is a good outcome, not a failure.
 

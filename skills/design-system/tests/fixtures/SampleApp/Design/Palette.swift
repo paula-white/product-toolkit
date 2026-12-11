@@ -10,6 +10,9 @@ enum Palette {
     static let teal = Color(hex: "1FB5A8")
     /// Defined and never used.
     static let plum = Color(hex: "6B3FA0")
+    /// Glow behind the reading streak animation.
+    /// Effect only: never for text or buttons.
+    static let glow = Color(hex: "FFD23F")
 }
 
 enum AppFont {

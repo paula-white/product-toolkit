@@ -159,6 +159,16 @@ def scan_file(path, rel, text, inv):
 
     lines = text.split("\n")
     snip = lambda ln: lines[ln - 1] if 0 < ln <= len(lines) else ""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        raw = fh.read().split("\n")
+
+    def doc_above(ln):
+        """The /// comment directly above a line: the code's own description of a token."""
+        out, i = [], ln - 2
+        while i >= 0 and raw[i].strip().startswith("///"):
+            out.insert(0, raw[i].strip()[3:].strip())
+            i -= 1
+        return " ".join(out)
 
     # Token definitions (static lets / static funcs inside a named type).
     type_decls = [(m.start(), m.group(2)) for m in
@@ -176,7 +186,7 @@ def scan_file(path, rel, text, inv):
             kind = "number"
         if kind:
             ln = line_of(text, m.start())
-            add("token_defs", ln, f"{owner(m.start())}.{name}", snip(ln), kind=kind,
+            add("token_defs", ln, f"{owner(m.start())}.{name}", snip(ln), kind=kind, doc=doc_above(ln),
                 resolved=col[1] if col and col[0] == "literal" else (fmt(safe_arith(rhs)) if kind == "number" else rhs[:80]))
     strings = dict(re.findall(r'static\s+let\s+(\w+)\s*(?::\s*String)?\s*=\s*"([^"]+)"', text))
     for m in re.finditer(r"static\s+func\s+(\w+)\s*\(\s*size\s*:", text):
@@ -430,7 +440,12 @@ def cmd_extract(args):
     if args.brand:
         with open(args.brand) as fh:
             brand = json.load(fh)
-    render_html(data, root, args.out, usage, used_in, brand)
+    system_path = args.system or os.path.join(root, "design-system.json")
+    system = None
+    if os.path.exists(system_path):
+        with open(system_path) as fh:
+            system = json.load(fh)
+    render_html(data, root, args.out, usage, used_in, brand, system)
     counts = {k: len(v) for k, v in inv.items()}
     print(json.dumps({"out": args.out, "files": len(texts), "counts": counts}))
 
@@ -454,6 +469,7 @@ def cmd_audit(args):
     spacing = [float(x) for x in ds.get("spacing", [])]
     radii = [float(x) for x in ds.get("radii", [])]
     exceptions = ds.get("exceptions", [])
+    restricted = ds.get("restricted", {})
 
     diff = subprocess.run(["git", "-C", root, "diff", "-U0", args.base, "--", "*.swift"],
                           capture_output=True, text=True, check=True).stdout
@@ -475,11 +491,17 @@ def cmd_audit(args):
 
     findings = []
     for f, ln, t in added:
-        if any(fnmatch.fnmatch(f, g) for g in exceptions) or any(fnmatch.fnmatch(f, p) for p in ("*Tests/*", "*UITests/*")):
+        if any(fnmatch.fnmatch(f, p) for p in ("*Tests/*", "*UITests/*")):
             continue
         code = strip_comments(t)
         if re.search(r"static\s+(let|var)\s+\w+", code):
             continue  # a token definition, not a use
+        # Restricted tokens are checked everywhere, exceptions included.
+        for tok, rule in restricted.items():
+            if re.search(r"\b" + re.escape(tok) + r"\b", code) and misused(tok, [f], rule):
+                findings.append((f, ln, "restricted", f"`{tok}` is {rule.get('label', 'restricted')}: {rule.get('why', '')} Allowed in {', '.join(rule.get('only', [])) or 'nowhere'}.", t.strip()))
+        if any(fnmatch.fnmatch(f, g) for g in exceptions):
+            continue
         for m in re.finditer(r"\b(?:UI)?Color\(\s*(?:red|hex|white)\s*:", code):
             inner = balanced(code, code.index("(", m.start()))
             res = parse_color_expr(code[m.start():code.index("(", m.start())] + "(" + (inner or "") + ")") if inner else None
@@ -535,7 +557,13 @@ def derive_theme(token_hex, usage):
     return {"dark": hx[dark], "light": hx[light], "accent": hx[accent], "accent2": hx[accent2], "glow": hx[glow]}
 
 
-def render_html(data, root, out, usage, used_in, brand=None):
+def misused(token, files, rule):
+    """Files using a restricted token outside the places it's allowed."""
+    allowed = rule.get("only", [])
+    return sorted(f for f in files if not any(fnmatch.fnmatch(f, g) for g in allowed))
+
+
+def render_html(data, root, out, usage, used_in, brand=None, system=None):
     import html as H
     import shutil
     from datetime import date
@@ -550,7 +578,11 @@ def render_html(data, root, out, usage, used_in, brand=None):
             nm = re.search(r"\.(white|black)\b", str(d["resolved"]))
             if nm:
                 token_hex[d["value"]] = NAMED[nm.group(1)]
-    T = derive_theme(token_hex, usage)
+    restricted = (system or {}).get("restricted", {})
+    primary = (system or {}).get("primary")
+    T = derive_theme({k: v for k, v in token_hex.items() if k not in restricted}, usage)
+    if primary in token_hex:
+        T["accent"] = token_hex[primary]
 
     # Fonts: copy the product's font files so the docs speak in its own type.
     font_files = {}
@@ -610,6 +642,10 @@ def render_html(data, root, out, usage, used_in, brand=None):
             if delta_e(a, b) < 3:
                 near_dupes.update(rev[a] + rev[b])
                 findings.append(("Lookalikes", f"<code>{e(rev[a][0])}</code> and <code>{e(rev[b][0])}</code> are {a} and {b}. ΔE {delta_e(a, b):.1f}: nobody can tell them apart.", "warn"))
+    for tok, rule in restricted.items():
+        bad = misused(tok, used_in.get(tok, ()), rule)
+        if bad:
+            findings.append(("Off limits", f"<code>{e(tok)}</code> is {e(rule.get('label', 'restricted'))} but appears in {e(', '.join(b.split('/')[-1] for b in bad))}.", "warn"))
     fonts = data.get("fonts", [])
     fixed = [r for r in fonts if r["family"] == "system" and isinstance(r["size"], float)]
     if fixed and not [r for r in fonts if r["family"] == "text-style"]:
@@ -641,21 +677,35 @@ def render_html(data, root, out, usage, used_in, brand=None):
                 f'<div class="tiles">{tiles}</div><h3>Health check <em>{len(findings)}</em></h3><ul class="findings">{rows or "<li><p>Nothing to report.</p></li>"}</ul>'))
 
     # ---- colour
-    unused_c = [d for d in color_tokens if usage.get(d["value"], 0) == 0]
-    cards = []
-    for d in color_tokens:
+    palette = sorted([d for d in color_tokens if d["value"] not in restricted], key=lambda d: d["value"] != primary)
+    unused_c = [d for d in palette if usage.get(d["value"], 0) == 0]
+
+    def swatch_card(d, extra=""):
         hv = token_hex.get(d["value"], "#000000")
         u, fc = usage.get(d["value"], 0), len(used_in.get(d["value"], ()))
-        tags = (pill("unused", "warn") if u == 0 else "") + (pill("lookalike", "warn") if d["value"] in near_dupes else "")
-        cards.append(f'<div class="swatch"><div class="chip" style="background:{hv}"></div><div class="meta"><b>{e(d["value"].split(".", 1)[1])}</b>'
-                     f'<code>{e(hv)}</code><span>{u} uses · {fc} files</span><div>{tags}</div></div></div>')
+        tags = (pill("unused", "warn") if u == 0 else "") + (pill("lookalike", "warn") if d["value"] in near_dupes else "") + extra
+        doc = re.sub(r"\s*#[0-9A-Fa-f]{6}\.?", "", d.get("doc") or "").strip()
+        return (f'<div class="swatch"><div class="chip" style="background:{hv}"></div><div class="meta"><b>{e(d["value"].split(".", 1)[1])}</b>'
+                f'<code>{e(hv)}</code><span>{u} uses · {fc} files</span>{f"<p class=doc>{e(doc)}</p>" if doc else ""}<div>{tags}</div></div></div>')
+    cards = [swatch_card(d, pill("primary", "drift") if d["value"] == primary else "") for d in palette]
+    effect_cards = []
+    for d in color_tokens:
+        rule = restricted.get(d["value"])
+        if rule:
+            bad = misused(d["value"], used_in.get(d["value"], ()), rule)
+            where = ", ".join(rule.get("only", [])) or "nowhere"
+            effect_cards.append(f'<div class="effect">{swatch_card(d, pill("off limits", "warn") if bad else "")}<div class="rule">'
+                                f'<span class="pill drift">{e(rule.get("label", "Restricted"))}</span><p>{e(rule.get("why", ""))}</p>'
+                                f'<p class="dim">Allowed in <code>{e(where)}</code>. The audit flags any other use.</p></div></div>')
+    effects_html = (f'<h3>Effect only <em>{len(effect_cards)}</em></h3><p class="note">Part of the brand, not the palette. '
+                    f'Never for text, tags, buttons or backgrounds.</p><div class="effects">{"".join(effect_cards)}</div>') if effect_cards else ""
     lit = [r for r in data.get("colors", []) if r["kind"] == "literal"]
     lit_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{r["value"]};opacity:{r.get("opacity") or 1}"></i></div><code>{e(r["value"])}</code><span>{e(file_of(r))}</span></div>' for r in lit)
     sysc = Counter((r["value"].split(".", 1)[1], r.get("opacity")) for r in data.get("colors", []) if r["kind"] == "system")
     sys_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{NAMED.get(n, "#888")};opacity:{a if a is not None else 1}"></i></div><code>.{e(n)}{" @ " + fmt(a) if a is not None else ""}</code><span>×{c}</span></div>'
                         for (n, a), c in sorted(sysc.items(), key=lambda x: (x[0][0], x[0][1] or 1)))
-    sec.append(("colour", "Colour", (f"{len(color_tokens)} colours.", f"{len(unused_c)} never used." if unused_c else "All of them in use."),
-                f'<div class="swatches">{"".join(cards)}</div>'
+    sec.append(("colour", "Colour", (f"{len(palette)} colours" + (f", plus {len(effect_cards)} for effects." if effect_cards else "."), f"{len(unused_c)} never used." if unused_c else "All of them in use."),
+                f'<div class="swatches">{"".join(cards)}</div>{effects_html}'
                 f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose.</p><div class="minis">{lit_cards}</div>'
                 f'<h3>System colours <em>{sum(sysc.values())}</em></h3><p class="note">Black and white at assorted opacities: scrims, shadows, overlays.</p><div class="minis">{sys_cards}</div>'))
 
@@ -782,7 +832,9 @@ h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color
 /* colour */
 .swatches{{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}}
 .swatch{{background:var(--card);border-radius:24px;overflow:hidden}}.swatch .chip{{height:200px;box-shadow:inset 0 0 0 1px var(--line);border-radius:24px 24px 0 0}}
-.swatch .meta{{padding:16px 18px 18px;display:flex;flex-direction:column;gap:3px}}.swatch b{{font:400 26px/1 var(--d);text-transform:uppercase}}.swatch span{{color:var(--soft);font-size:13px}}.swatch .pill{{margin:8px 6px 0 0}}
+.swatch .meta{{padding:16px 18px 18px;display:flex;flex-direction:column;gap:3px}}.swatch .doc{{margin:8px 0 0;font:italic 17px/1.25 var(--ed);color:var(--light)}}
+.effects{{display:flex;flex-direction:column;gap:16px}}.effect{{display:grid;grid-template-columns:240px 1fr;gap:28px;align-items:center;border:1px dashed var(--line);border-radius:28px;padding:16px}}
+.effect .rule p{{margin:12px 0 0;max-width:560px}}.effect .rule>p:first-of-type{{font:italic 24px/1.25 var(--ed)}}.swatch b{{font:400 26px/1 var(--d);text-transform:uppercase}}.swatch span{{color:var(--soft);font-size:13px}}.swatch .pill{{margin:8px 6px 0 0}}
 .minis{{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px}}.mini{{display:flex;flex-direction:column;gap:2px;font-size:12px}}.mini span{{color:var(--soft)}}
 .mini .chip{{height:72px;border-radius:16px;overflow:hidden;margin-bottom:8px}}.mini .chip i{{display:block;height:100%}}
 .check{{background:repeating-conic-gradient(color-mix(in srgb,var(--light) 10%,var(--dark)) 0 25%,var(--dark) 0 50%) 0 0/14px 14px}}
@@ -834,6 +886,7 @@ def main():
     e.add_argument("repo")
     e.add_argument("--out", required=True)
     e.add_argument("--exclude", action="append", default=[], help="glob of repo-relative paths to skip")
+    e.add_argument("--system", help="agreed design-system.json (default: <repo>/design-system.json if present)")
     e.add_argument("--brand", help="optional JSON: name, wordmark (list of lines), mark, specimen")
     a = sub.add_parser("audit")
     a.add_argument("repo")

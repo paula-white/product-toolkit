@@ -1,16 +1,44 @@
 {
+  "primary": "Palette.accent",
   "colors": {
     "Palette.ink": "#1C1B22",
     "Palette.paper": "#FAF6EE",
     "Palette.accent": "#FF6B5B"
   },
   "type": {
-    "sizes": [13, 15, 17, 22, 28, 34]
+    "sizes": [
+      13,
+      15,
+      17,
+      22,
+      28,
+      34
+    ]
   },
-  "spacing": [4, 8, 12, 16, 24, 32],
-  "radii": [8, 16, 24],
+  "spacing": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32
+  ],
+  "radii": [
+    8,
+    16,
+    24
+  ],
   "exceptions": [
     "*/Motion/*",
     "*/Illustrations/*"
-  ]
+  ],
+  "restricted": {
+    "Palette.glow": {
+      "label": "Effect only",
+      "why": "Gives the background animation depth. Not a palette colour: never for text, buttons or backgrounds.",
+      "only": [
+        "*/Motion/*"
+      ]
+    }
+  }
 }

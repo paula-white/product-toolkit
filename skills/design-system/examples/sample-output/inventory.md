@@ -1,6 +1,6 @@
 # Design system inventory
 
-`SampleApp` · 3 Swift files scanned (tests excluded).
+`SampleApp` · 4 Swift files scanned (tests excluded).
 
 ## Tokens the code already defines
 
@@ -12,6 +12,7 @@
 | `Palette.coral` | color | #FF6B5B | 1 | 1 |
 | `Palette.teal` | color | #1FB5A8 | 1 | 1 |
 | `Palette.plum` | color | #6B3FA0 | 0 | 0 |
+| `Palette.glow` | color | #FFD23F | 1 | 1 |
 | `AppFont.display(size:)` | font-family | Fraunces-Black | 2 | 2 |
 | `AppFont.body(size:)` | font-family |  | 0 | 0 |
 

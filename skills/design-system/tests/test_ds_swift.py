@@ -41,7 +41,24 @@ class ExtractTests(unittest.TestCase):
         tokens = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "color"}
         self.assertEqual(tokens["Palette.ink"], "#1C1B22")
         self.assertEqual(tokens["Palette.coral"], "#FF6B5B")
-        self.assertEqual(len(tokens), 6)
+        self.assertEqual(len(tokens), 7)
+
+    def test_keeps_the_codes_own_token_descriptions(self):
+        docs = {d["value"]: d.get("doc") for d in self.inv["token_defs"]}
+        self.assertEqual(docs["Palette.glow"], "Glow behind the reading streak animation. Effect only: never for text or buttons.")
+        self.assertEqual(docs["Palette.ink"], "")
+        self.assertIn("Glow behind the reading streak animation", self.html)
+
+    def test_restricted_colour_sits_outside_the_palette(self):
+        self.assertIn("Effect only", self.html)
+        self.assertIn("Gives the streak animation its warmth", self.html)
+        self.assertIn("6 colours, plus 1 for effects.", self.html)
+        self.assertNotIn("Off limits", self.html)  # only used in Motion/
+
+    def test_primary_colour_leads_the_palette(self):
+        swatches = self.html.split('<div class="swatches">', 1)[1]
+        self.assertTrue(swatches.split("</b>", 1)[0].endswith("coral"))
+        self.assertIn('class="pill drift">primary', swatches)
 
     def test_resolves_font_family_through_a_constant(self):
         fam = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "font-family"}
@@ -93,7 +110,8 @@ class AuditTests(unittest.TestCase):
         with open(self.tokens, "w") as fh:
             json.dump({"colors": {"Palette.coral": "#FF6B5B", "Palette.ink": "#1C1B22"},
                        "type": {"sizes": [13, 17, 34, 40]}, "spacing": [4, 8, 12, 16, 24],
-                       "radii": [8, 16], "exceptions": ["App/Motion/*"]}, fh)
+                       "radii": [8, 16], "exceptions": ["App/Motion/*"],
+                       "restricted": {"Palette.glow": {"label": "Effect only", "why": "Streak warmth.", "only": ["*/Motion/*"]}}}, fh)
 
     def tearDown(self):
         shutil.rmtree(self.repo)
@@ -121,6 +139,17 @@ class AuditTests(unittest.TestCase):
         self.assertIn("13 not in scale; nearest 12", res.stdout)
         self.assertIn("nearest token `Palette.coral`", res.stdout)
         self.assertIn("19 not in scale; nearest 16", res.stdout)
+
+    def test_restricted_token_outside_its_folder_is_flagged(self):
+        self.add_view("App/Screens/Badge.swift", 'Text("7 days").foregroundStyle(Palette.glow)\n')
+        res = run("audit", self.repo, "--tokens", self.tokens)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("`Palette.glow` is Effect only", res.stdout)
+
+    def test_restricted_token_inside_its_folder_passes(self):
+        self.add_view("App/Motion/MoreGlow.swift", 'Circle().fill(Palette.glow)\n')
+        res = run("audit", self.repo, "--tokens", self.tokens)
+        self.assertEqual(res.returncode, 0, res.stdout)
 
     def test_exceptions_are_skipped(self):
         self.add_view("App/Motion/Confetti.swift", 'Circle().fill(Color(hex: "00FF00")).padding(7)\n')
