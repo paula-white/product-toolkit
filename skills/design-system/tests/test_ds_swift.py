@@ -79,6 +79,21 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("The one card shadow.", self.html)
         self.assertIn("6 colours, plus 1 for effects.", self.html)
 
+    def test_semantic_tokens_resolve_to_their_values(self):
+        out = tempfile.mkdtemp()
+        repo = os.path.join(out, "App")
+        shutil.copytree(FIXTURE, repo)
+        with open(os.path.join(repo, "Design", "Tokens.swift"), "w") as fh:
+            fh.write("import SwiftUI\nenum Gap { static let roomy: CGFloat = 28 }\n"
+                     "enum Ink { static let quiet = Palette.ink.opacity(0.42) }\n"
+                     "struct T: View { var body: some View { Text(\"x\").padding(Gap.roomy).foregroundStyle(Ink.quiet) } }\n")
+        run("extract", repo, "--out", os.path.join(out, "o"))
+        with open(os.path.join(out, "o", "inventory.json")) as fh:
+            inv = json.load(fh)
+        shutil.rmtree(out)
+        self.assertIn(28, [r["value"] for r in inv["spacing"] if r["file"].endswith("Tokens.swift")])
+        self.assertIn(0.42, [r["value"] for r in inv["opacity"]])
+
     def test_opacities_in_exception_folders_are_left_off(self):
         out = tempfile.mkdtemp()
         repo = os.path.join(out, "App")

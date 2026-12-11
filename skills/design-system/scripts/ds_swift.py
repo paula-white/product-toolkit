@@ -429,6 +429,42 @@ def histogram_md(recs, title, key=lambda r: r["value"], tol=None, note=""):
     return out + [""]
 
 
+def token_aliases(texts):
+    """Owner.name -> single-line value, for tokens that are a number, a font, or another token (with an opacity)."""
+    out, refs, defined = {}, {}, set()
+    texts = list(texts)
+    for text in texts:
+        decls = [(m.start(), m.group(1)) for m in re.finditer(r"\b(?:enum|struct|extension|class)\s+([A-Z]\w*)", text)]
+        for m in re.finditer(r"static\s+let\s+(\w+)\s*(?::\s*[\w.]+)?\s*=\s*([^\n]+)", text):
+            owner = next((n for pos, n in reversed(decls) if pos < m.start()), None)
+            rhs = m.group(2).strip()
+            if not owner:
+                continue
+            defined.add(f"{owner}.{m.group(1)}")
+            if safe_arith(rhs) is not None:
+                out[f"{owner}.{m.group(1)}"] = fmt(safe_arith(rhs))
+            elif re.match(r"Font\.(?:custom|system)\(", rhs):
+                out[f"{owner}.{m.group(1)}"] = rhs[4:]
+            elif re.fullmatch(r"[A-Z]\w*\.\w+(?:\.opacity\(\s*" + NUM + r"\s*\))?", rhs):
+                refs[f"{owner}.{m.group(1)}"] = rhs
+    # Only follow a reference to a token this project defines (not Color.black and friends).
+    out.update({k: v for k, v in refs.items() if re.match(r"[A-Z]\w*\.\w+", v).group(0) in defined})
+    return out
+
+
+def resolve_aliases(text, aliases):
+    if not aliases:
+        return text
+    pat = re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(aliases, key=len, reverse=True)) + r")\b(?!\s*=)")
+    def sub(m):
+        v = aliases[m.group(1)]
+        # A font value written as .custom(...) needs the leading dot where .font( expects it.
+        return v
+    for _ in range(3):  # tokens that point at tokens
+        text = pat.sub(sub, text)
+    return text
+
+
 def cmd_extract(args):
     root = os.path.abspath(args.repo)
     inv = defaultdict(list)
@@ -443,15 +479,20 @@ def cmd_extract(args):
         args.exclude = list(args.exclude) + [h for h in hidden if not h.startswith("view:")]
     else:
         hidden_views = set()
-    for p in sorted(swift_files(root)):
-        rel = os.path.relpath(p, root)
-        if any(fnmatch.fnmatch(rel, g) for g in args.exclude):
-            continue
+    paths = [p for p in sorted(swift_files(root)) if not any(fnmatch.fnmatch(os.path.relpath(p, root), g) for g in args.exclude)]
+    sources = {}
+    for p in paths:
         with open(p, encoding="utf-8", errors="replace") as fh:
-            text = strip_comments(fh.read())
+            sources[p] = strip_comments(fh.read())
+    aliases = token_aliases(sources.values())
+    for p in paths:
+        rel = os.path.relpath(p, root)
+        text = sources[p]
         texts.append((rel, text))
         before = {k: len(v) for k, v in inv.items()}
-        scan_file(p, rel, text, inv)
+        # Scan with semantic tokens swapped for their values, so Metrics.space16 still counts as 16
+        # and AppColor.textSecondary as offWhite at 0.7. Usage counts below use the original text.
+        scan_file(p, rel, resolve_aliases(text, aliases), inv)
         if hidden_views:
             drop = []
             for vm in re.finditer(r"\b(?:struct|enum|class|extension)\s+(\w+)[^{]*\{", text):
