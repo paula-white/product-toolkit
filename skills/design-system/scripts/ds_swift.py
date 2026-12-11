@@ -703,14 +703,16 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     n_effect = sum(len(t) for t in groups.values())
     effects_html = (f'<h3>Effect only <em>{n_effect}</em></h3><p class="note">Part of the brand, not the palette. '
                     f'Never for text, tags, buttons or backgrounds.</p><div class="effects">{"".join(effect_cards)}</div>') if effect_cards else ""
-    lit = [r for r in data.get("colors", []) if r["kind"] == "literal"]
+    excepted = (system or {}).get("exceptions", [])
+    # Inline colours in exception folders (art, effects) are deliberate: not shown.
+    lit = [r for r in data.get("colors", []) if r["kind"] == "literal" and not any(fnmatch.fnmatch(r["file"], g) for g in excepted)]
     lit_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{r["value"]};opacity:{r.get("opacity") or 1}"></i></div><code>{e(r["value"])}</code><span>{e(file_of(r))}</span></div>' for r in lit)
     sysc = Counter((r["value"].split(".", 1)[1], r.get("opacity")) for r in data.get("colors", []) if r["kind"] == "system")
     sys_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{NAMED.get(n, "#888")};opacity:{a if a is not None else 1}"></i></div><code>.{e(n)}{" @ " + fmt(a) if a is not None else ""}</code><span>×{c}</span></div>'
                         for (n, a), c in sorted(sysc.items(), key=lambda x: (x[0][0], x[0][1] or 1)))
     sec.append(("colour", "Colour", (f"{len(palette)} colours" + (f", plus {n_effect} for effects." if effect_cards else "."), f"{len(unused_c)} never used." if unused_c else "All of them in use."),
                 f'<div class="swatches">{"".join(cards)}</div>{effects_html}'
-                f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose.</p><div class="minis">{lit_cards}</div>'
+                + (f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose: list those folders under exceptions.</p><div class="minis">{lit_cards}</div>' if lit else "") +
                 f'<h3>System colours <em>{sum(sysc.values())}</em></h3><p class="note">Functional, not part of the palette: black and white for contrast, scrims, shadows and overlays.</p><div class="minis">{sys_cards}</div>'))
 
     # ---- type

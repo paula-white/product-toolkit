@@ -60,6 +60,19 @@ class ExtractTests(unittest.TestCase):
         self.assertTrue(swatches.split("</b>", 1)[0].endswith("coral"))
         self.assertIn('class="pill drift">primary', swatches)
 
+    def test_inline_colours_in_exception_folders_are_hidden(self):
+        out = tempfile.mkdtemp()
+        repo = os.path.join(out, "App")
+        shutil.copytree(FIXTURE, repo)
+        with open(os.path.join(repo, "design-system.json"), "w") as fh:
+            json.dump({"exceptions": ["Screens/*"]}, fh)
+        run("extract", repo, "--out", os.path.join(out, "o"))
+        with open(os.path.join(out, "o", "index.html")) as fh:
+            html = fh.read()
+        shutil.rmtree(out)
+        self.assertIn("Written inline", self.html)
+        self.assertNotIn("Written inline", html)
+
     def test_resolves_font_family_through_a_constant(self):
         fam = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "font-family"}
         self.assertEqual(fam["AppFont.display(size:)"], "Fraunces-Black")
