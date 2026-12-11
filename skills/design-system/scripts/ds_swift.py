@@ -1,0 +1,866 @@
+#!/usr/bin/env python3
+"""Design system scanner for SwiftUI codebases.
+
+  ds_swift.py extract <repo> --out <dir>
+      Read-only. Inventories colours, type, spacing, radii, shadows, opacity
+      and motion, plus any tokens the code already defines and how often
+      they are used. Writes inventory.json and inventory.md to <dir>.
+
+  ds_swift.py audit <repo> --tokens <design-system.json> [--base REF]
+      Checks lines added since REF (default HEAD, working tree included)
+      for values outside the approved system. Exit code 1 if anything is
+      flagged.
+
+Standard library only. Never writes inside <repo>.
+"""
+import argparse
+import fnmatch
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+
+SKIP_DIRS = {"build", ".build", "DerivedData", "Pods", "Carthage", ".git", "node_modules"}
+SKIP_DIR_PATTERNS = ["*Tests", "*UITests", "*Tests*"]
+
+NUM = r"-?\d+(?:\.\d+)?"
+SYSTEM_COLORS = ("white|black|gray|grey|red|orange|yellow|green|mint|teal|cyan|blue|indigo|"
+                 "purple|pink|brown|clear|primary|secondary|accentColor")
+COLOR_CONTEXT = r"(?:foregroundStyle|foregroundColor|background|fill|stroke|strokeBorder|tint|shadow\(color:|border)"
+
+
+# ---------------------------------------------------------------- helpers
+
+def safe_arith(expr):
+    """Evaluate a numeric literal expression like '45.0 / 255.0'. None if not literal."""
+    expr = expr.strip()
+    if not expr or not re.fullmatch(r"[\d\s.+\-*/()]+", expr):
+        return None
+    try:
+        return float(eval(expr, {"__builtins__": {}}, {}))  # literal arithmetic only
+    except Exception:
+        return None
+
+
+def strip_comments(src):
+    """Blank out // and /* */ comments, keeping line numbers and string contents."""
+    out, i, n = [], 0, len(src)
+    in_str = in_block = False
+    while i < n:
+        c = src[i]
+        if in_block:
+            if src.startswith("*/", i):
+                in_block = False
+                i += 2
+                continue
+            out.append("\n" if c == "\n" else " ")
+        elif in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 1
+            elif c == '"' or c == "\n":
+                in_str = False
+        elif src.startswith("//", i):
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        elif src.startswith("/*", i):
+            in_block = True
+            i += 2
+            continue
+        else:
+            if c == '"':
+                in_str = True
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def balanced(text, start):
+    """Return the text inside the parens opening at text[start] == '('."""
+    depth = 0
+    for j in range(start, min(len(text), start + 2000)):
+        if text[j] == "(":
+            depth += 1
+        elif text[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:j]
+    return None
+
+
+def line_of(text, pos):
+    return text.count("\n", 0, pos) + 1
+
+
+def to_hex(r, g, b):
+    return "#%02X%02X%02X" % tuple(max(0, min(255, round(v * 255))) for v in (r, g, b))
+
+
+def hex_to_lab(h):
+    h = h.lstrip("#")
+    rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lin = [((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92 for v in rgb]
+    x = (lin[0] * 0.4124 + lin[1] * 0.3576 + lin[2] * 0.1805) / 0.95047
+    y = lin[0] * 0.2126 + lin[1] * 0.7152 + lin[2] * 0.0722
+    z = (lin[0] * 0.0193 + lin[1] * 0.1192 + lin[2] * 0.9505) / 1.08883
+    f = lambda t: t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    fx, fy, fz = f(x), f(y), f(z)
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+
+def delta_e(h1, h2):
+    return math.dist(hex_to_lab(h1), hex_to_lab(h2))
+
+
+def fmt(v):
+    return ("%g" % v) if isinstance(v, (int, float)) else str(v)
+
+
+def swift_files(root):
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.endswith((".xcodeproj", ".xcassets"))
+                   and not any(fnmatch.fnmatch(x, p) for p in SKIP_DIR_PATTERNS)]
+        for f in files:
+            if f.endswith(".swift"):
+                yield os.path.join(d, f)
+
+
+# ---------------------------------------------------------------- parsing
+
+def parse_color_expr(expr):
+    """Return (kind, value) for a colour expression, or None."""
+    expr = expr.strip()
+    m = re.match(r"(?:UI)?Color\(\s*red:(.+?),\s*green:(.+?),\s*blue:(.+?)(?:,\s*opacity:(.+?))?\)\s*$", expr, re.S)
+    if m:
+        vals = [safe_arith(v) for v in m.groups()[:3]]
+        if None in vals:
+            return ("computed", "Color(red:green:blue:) with variables")
+        return ("literal", to_hex(*vals))
+    m = re.match(r'Color\(\s*hex:\s*"#?([0-9A-Fa-f]{6})"', expr)
+    if m:
+        return ("literal", "#" + m.group(1).upper())
+    m = re.match(r"Color\(\s*white:\s*(" + NUM + r")", expr)
+    if m:
+        w = float(m.group(1))
+        return ("literal", to_hex(w, w, w))
+    return None
+
+
+def scan_file(path, rel, text, inv):
+    def add(cat, line, value, snippet, **extra):
+        rec = {"file": rel, "line": line, "value": value, "code": snippet.strip()[:160]}
+        rec.update(extra)
+        inv[cat].append(rec)
+
+    lines = text.split("\n")
+    snip = lambda ln: lines[ln - 1] if 0 < ln <= len(lines) else ""
+
+    # Token definitions (static lets / static funcs inside a named type).
+    type_decls = [(m.start(), m.group(2)) for m in
+                  re.finditer(r"\b(enum|struct|extension|class)\s+([A-Z]\w*)", text)]
+    owner = lambda pos: next((n for p, n in reversed(type_decls) if p < pos), None)
+    for m in re.finditer(r"static\s+(?:let|var)\s+(\w+)\s*(?::\s*[\w.]+)?\s*=\s*([^\n]+)", text):
+        name, rhs = m.group(1), m.group(2).strip()
+        kind = None
+        col = parse_color_expr(rhs)
+        if col or re.match(r"(?:Color|UIColor)\b|\.(?:" + SYSTEM_COLORS + r")\b", rhs):
+            kind = "color"
+        elif re.match(r"(?:Font\b|\.system\(|\.custom\()", rhs):
+            kind = "font"
+        elif safe_arith(rhs) is not None:
+            kind = "number"
+        if kind:
+            ln = line_of(text, m.start())
+            add("token_defs", ln, f"{owner(m.start())}.{name}", snip(ln), kind=kind,
+                resolved=col[1] if col and col[0] == "literal" else (fmt(safe_arith(rhs)) if kind == "number" else rhs[:80]))
+    strings = dict(re.findall(r'static\s+let\s+(\w+)\s*(?::\s*String)?\s*=\s*"([^"]+)"', text))
+    for m in re.finditer(r"static\s+func\s+(\w+)\s*\(\s*size\s*:", text):
+        ln = line_of(text, m.start())
+        cm = re.search(r'\.custom\(\s*("?)([\w.\-]+)"?', text[m.end():m.end() + 400])
+        face = (cm.group(2) if cm.group(1) else strings.get(cm.group(2).split(".")[-1], cm.group(2))) if cm else ""
+        add("token_defs", ln, f"{owner(m.start())}.{m.group(1)}(size:)", snip(ln), kind="font-family", resolved=face)
+    for name, val in strings.items():
+        if re.search(r"font|postscript", name, re.I):
+            inv["font_names"].append({"file": rel, "line": 0, "value": f"{owner(text.find(name))}.{name}", "code": "", "resolved": val})
+
+    # Fonts.
+    for m in re.finditer(r"\.font\(", text):
+        inner = balanced(text, m.end() - 1)
+        if inner is None:
+            continue
+        ln = line_of(text, m.start())
+        inner_s = " ".join(inner.split())
+        sm = re.search(r"size:\s*([^,)]+)", inner_s)
+        size = safe_arith(sm.group(1)) if sm else None
+        wm = re.search(r"weight:\s*\.(\w+)", inner_s)
+        weight = wm.group(1) if wm else None
+        if inner_s.startswith(".system(") or inner_s.startswith("Font.system("):
+            fam = "system"
+        elif "?" in inner_s and ":" in inner_s and not inner_s.startswith((".system(", ".custom(")):
+            add("fonts", ln, "conditional", snip(ln), family="conditional", size=None, weight=None, expr=inner_s[:80])
+            continue
+        elif inner_s.startswith(".custom("):
+            nm = re.match(r'\.custom\(\s*"?([\w.\-]+)"?', inner_s)
+            fam = "custom:" + (nm.group(1) if nm else "?")
+        elif re.match(r"\.?([a-z][a-zA-Z]*)$", inner_s.lstrip(".")) and "(" not in inner_s:
+            add("fonts", ln, f"textstyle:.{inner_s.lstrip('.')}", snip(ln), family="text-style", size=None, weight=None)
+            continue
+        else:
+            fm = re.match(r"([\w.]+?)\s*\(", inner_s)
+            fam = fm.group(1) if fm else inner_s[:40]
+        if sm and size is None:
+            add("fonts", ln, "computed", snip(ln), family=fam, size=None, weight=weight, expr=sm.group(1).strip())
+        else:
+            add("fonts", ln, size, snip(ln), family=fam, size=size, weight=weight)
+
+    # Colours: literal constructors anywhere (skip token definition lines).
+    def_lines = {r["line"] for r in inv["token_defs"] if r["file"] == rel}
+    for m in re.finditer(r"\b(?:UI)?Color\(\s*(?:red|hex|white)\s*:", text):
+        inner = balanced(text, text.index("(", m.start()))
+        if inner is None:
+            continue
+        ln = line_of(text, m.start())
+        if ln in def_lines:
+            continue
+        expr = text[m.start():text.index("(", m.start())] + "(" + inner + ")"
+        res = parse_color_expr(expr)
+        if not res:
+            continue
+        tail = text[m.start() + len(expr):m.start() + len(expr) + 40]
+        om = re.match(r"\s*\.opacity\(\s*(" + NUM + r")\s*\)", tail)
+        add("colors", ln, res[1], snip(ln), kind=res[0], opacity=float(om.group(1)) if om else None)
+    for m in re.finditer(r"\b" + COLOR_CONTEXT + r"\(?\s*(?:Color)?\.(" + SYSTEM_COLORS + r")\b(\.opacity\(\s*(" + NUM + r")\s*\))?", text):
+        ln = line_of(text, m.start())
+        add("colors", ln, "system:." + m.group(1), snip(ln), kind="system",
+            opacity=float(m.group(3)) if m.group(3) else None)
+
+    # Spacing.
+    for m in re.finditer(r"\.padding\(\s*(?:(\.[\w]+|\[[^\]]*\])\s*,\s*)?(" + NUM + r")\s*\)", text):
+        ln = line_of(text, m.start())
+        add("spacing", ln, float(m.group(2)), snip(ln), source="padding", edges=m.group(1) or "all")
+    for m in re.finditer(r"\.padding\(\s*(\.[\w]+)?\s*\)", text):
+        ln = line_of(text, m.start())
+        add("spacing", ln, "default", snip(ln), source="padding", edges=m.group(1) or "all")
+    for m in re.finditer(r"\b(?:[VHZ]Stack|Lazy[VH]Stack|Lazy[VH]Grid|Grid)\s*\([^)]*?spacing:\s*(" + NUM + r")", text):
+        ln = line_of(text, m.start())
+        add("spacing", ln, float(m.group(1)), snip(ln), source="stack", edges="")
+
+    # Radii.
+    for m in re.finditer(r"cornerRadius:?\s*\(?\s*(" + NUM + r")", text):
+        ln = line_of(text, m.start())
+        add("radii", ln, float(m.group(1)), snip(ln))
+
+    # Shadows.
+    for m in re.finditer(r"\.shadow\(", text):
+        inner = balanced(text, m.end() - 1)
+        if inner is None:
+            continue
+        ln = line_of(text, m.start())
+        get = lambda k: (lambda mm: safe_arith(mm.group(1)) if mm else None)(re.search(k + r":\s*([^,)]+)", inner))
+        cm = re.search(r"color:\s*([^,]+)", inner)
+        val = " ".join(f"{k}{fmt(v)}" for k, v in (("r", get("radius")), ("x", get("x")), ("y", get("y"))) if v is not None)
+        add("shadows", ln, val, snip(ln), color=" ".join(cm.group(1).split()) if cm else None)
+
+    # Opacity.
+    for m in re.finditer(r"\.opacity\(\s*(" + NUM + r")\s*\)", text):
+        ln = line_of(text, m.start())
+        add("opacity", ln, float(m.group(1)), snip(ln))
+
+    # Motion.
+    for m in re.finditer(r"\.(easeInOut|easeIn|easeOut|linear)\(\s*duration:\s*(" + NUM + r")", text):
+        ln = line_of(text, m.start())
+        add("motion", ln, f"{m.group(1)} {fmt(float(m.group(2)))}s", snip(ln))
+    for m in re.finditer(r"\.(spring|interactiveSpring|bouncy|snappy|smooth)\(([^)]*)\)", text):
+        ln = line_of(text, m.start())
+        args = " ".join(m.group(2).split())
+        add("motion", ln, f"{m.group(1)}({args})", snip(ln))
+
+
+def token_usage(root_files, defs):
+    owners = sorted({d["value"].split(".")[0] for d in defs})
+    usage = Counter()
+    files_by = defaultdict(set)
+    for rel, text in root_files:
+        for o in owners:
+            for m in re.finditer(r"\b" + re.escape(o) + r"\.(\w+)", text):
+                usage[f"{o}.{m.group(1)}"] += 1
+                files_by[f"{o}.{m.group(1)}"].add(rel)
+    return usage, files_by
+
+
+# ---------------------------------------------------------------- extract
+
+def probable_drift(cnt, tol):
+    """Rare values sitting next to a much more common one: likely meant to be the same."""
+    nums = [v for v in cnt if isinstance(v, float)]
+    out = []
+    for v in sorted(nums):
+        if cnt[v] > 2:
+            continue
+        near = [w for w in nums if w != v and w != 0 and v != 0 and abs(w - v) <= tol and cnt[w] >= max(3, 3 * cnt[v])]
+        if near:
+            w = max(near, key=lambda x: (cnt[x], -abs(x - v)))
+            out.append((v, w))
+    return out
+
+
+def histogram_md(recs, title, key=lambda r: r["value"], tol=None, note=""):
+    out = [f"## {title}", ""]
+    if note:
+        out += [note, ""]
+    if not recs:
+        return out + ["None found.", ""]
+    cnt = Counter(key(r) for r in recs)
+    files = defaultdict(set)
+    for r in recs:
+        files[key(r)].add(r["file"])
+    out += [f"{len(recs)} uses, {len(cnt)} distinct values.", "", "| Value | Uses | Files |", "|---|---|---|"]
+    order = sorted(cnt, key=lambda k: (-cnt[k], str(k)))
+    for k in order:
+        out.append(f"| {fmt(k)} | {cnt[k]} | {len(files[k])} |")
+    if tol is not None:
+        dr = probable_drift(cnt, tol)
+        if dr:
+            out += ["", "**Probable drift** (a rare value next to a common one): " +
+                    "; ".join(f"{fmt(v)} ×{cnt[v]} → {fmt(w)} ×{cnt[w]}" for v, w in dr)]
+    ones = [r for r in recs if cnt[key(r)] == 1]
+    if ones:
+        out += ["", "**Used once:** " + ", ".join(f"{fmt(key(r))} at `{r['file']}:{r['line']}`" for r in ones[:40])
+                + (" …" if len(ones) > 40 else "")]
+    return out + [""]
+
+
+def cmd_extract(args):
+    root = os.path.abspath(args.repo)
+    inv = defaultdict(list)
+    texts = []
+    for p in sorted(swift_files(root)):
+        rel = os.path.relpath(p, root)
+        if any(fnmatch.fnmatch(rel, g) for g in args.exclude):
+            continue
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            text = strip_comments(fh.read())
+        texts.append((rel, text))
+        scan_file(p, rel, text, inv)
+
+    usage, used_in = token_usage(texts, inv["token_defs"])
+    os.makedirs(args.out, exist_ok=True)
+    data = {k: v for k, v in inv.items()}
+    data["token_usage"] = {k: {"uses": usage[k], "files": len(used_in[k])} for k in sorted(usage)}
+    data["files_scanned"] = len(texts)
+    with open(os.path.join(args.out, "inventory.json"), "w") as fh:
+        json.dump(data, fh, indent=1)
+
+    md = [f"# Design system inventory", "", f"`{os.path.basename(root)}` · {len(texts)} Swift files scanned (tests excluded).", ""]
+
+    # Existing tokens.
+    md += ["## Tokens the code already defines", ""]
+    design_defs = [d for d in inv["token_defs"] if d["kind"] != "number"]
+    consts = [d for d in inv["token_defs"] if d["kind"] == "number"]
+    if design_defs:
+        md += ["| Token | Kind | Value | Uses | Files |", "|---|---|---|---|---|"]
+        for d in design_defs:
+            k = d["value"].replace("(size:)", "")
+            md.append(f"| `{d['value']}` | {d['kind']} | {d['resolved']} | {usage.get(k, 0)} | {len(used_in.get(k, ()))} |")
+        unused = [d["value"] for d in design_defs if usage.get(d["value"].replace("(size:)", ""), 0) == 0]
+        if unused:
+            md += ["", "**Defined but unused:** " + ", ".join(f"`{u}`" for u in unused)]
+    else:
+        md.append("None found.")
+    if consts:
+        md += ["", f"Also {len(consts)} named numeric constants scattered across types (timings, sizes, thresholds), "
+               "e.g. " + ", ".join(f"`{d['value']}` = {d['resolved']}" for d in consts[:6]) + ". Listed in inventory.json."]
+    md.append("")
+
+    # Colours.
+    lit = [r for r in inv["colors"] if r["kind"] == "literal"]
+    token_hex = {d["resolved"]: d["value"] for d in inv["token_defs"] if d["kind"] == "color" and str(d["resolved"]).startswith("#")}
+    md += histogram_md(lit, "Colour literals outside token definitions",
+                       note="Hex values written inline rather than through a token.")
+    if lit:
+        dup = []
+        for r in lit:
+            near = min(token_hex, key=lambda h: delta_e(h, r["value"]), default=None)
+            if near and delta_e(near, r["value"]) < 6:
+                dup.append(f"`{r['file']}:{r['line']}` {r['value']} ≈ `{token_hex[near]}` ({near}, ΔE {delta_e(near, r['value']):.1f})")
+        if dup:
+            md += ["**Literals that are (nearly) an existing token:**", ""] + [f"- {d}" for d in dup] + [""]
+    distinct = sorted(set(list(token_hex) + [r["value"] for r in lit]))
+    pairs = [(a, b, delta_e(a, b)) for i, a in enumerate(distinct) for b in distinct[i + 1:] if delta_e(a, b) < 8]
+    if pairs:
+        md += ["**Near-duplicate colours** (ΔE < 8, hard to tell apart):", ""] + \
+              [f"- {a} / {b} (ΔE {d:.1f})" for a, b, d in sorted(pairs, key=lambda p: p[2])] + [""]
+    comp = [r for r in inv["colors"] if r["kind"] == "computed"]
+    if comp:
+        md += ["**Computed colours** (built from variables, probably intentional): " +
+               ", ".join(f"`{r['file']}:{r['line']}`" for r in comp), ""]
+    md += histogram_md([r for r in inv["colors"] if r["kind"] == "system"], "System colours",
+                       key=lambda r: r["value"] + (f" @{fmt(r['opacity'])}" if r["opacity"] is not None else ""))
+
+    # Type.
+    fonts = inv["fonts"]
+    lit_f = [r for r in fonts if isinstance(r["size"], float)]
+    md += histogram_md(lit_f, "Type sizes (all families)", key=lambda r: r["size"], tol=1)
+    md += histogram_md(lit_f, "Type: family × size × weight",
+                       key=lambda r: f"{r['family']} {fmt(r['size'])}" + (f" {r['weight']}" if r['weight'] else ""))
+    fixed_sys = [r for r in fonts if r["family"] == "system" and isinstance(r["size"], float)]
+    styles = [r for r in fonts if r["family"] == "text-style"]
+    md += ["**Dynamic Type:** " + f"{len(fixed_sys)} fixed-size system fonts vs {len(styles)} text styles. "
+           "Fixed sizes don't grow with the reader's text-size setting.", ""]
+    compf = [r for r in fonts if r["value"] == "computed"]
+    if compf:
+        md += ["**Computed sizes** (scaled or variable, usually intentional): " +
+               ", ".join(f"`{r['file']}:{r['line']}` ({r.get('expr', '')})" for r in compf[:30]), ""]
+
+    # Spacing, radii, shadows, opacity, motion.
+    md += histogram_md([r for r in inv["spacing"] if isinstance(r["value"], float)], "Spacing (padding + stack spacing)", tol=2)
+    md += histogram_md(inv["radii"], "Corner radii", tol=2)
+    md += histogram_md(inv["shadows"], "Shadows", key=lambda r: f"{r['value']} · {r['color']}")
+    md += histogram_md(inv["opacity"], "Opacity values", tol=0.03)
+    md += histogram_md(inv["motion"], "Motion")
+
+    with open(os.path.join(args.out, "inventory.md"), "w") as fh:
+        fh.write("\n".join(md))
+    brand = None
+    if args.brand:
+        with open(args.brand) as fh:
+            brand = json.load(fh)
+    render_html(data, root, args.out, usage, used_in, brand)
+    counts = {k: len(v) for k, v in inv.items()}
+    print(json.dumps({"out": args.out, "files": len(texts), "counts": counts}))
+
+
+# ---------------------------------------------------------------- audit
+
+def nearest(v, scale):
+    """Closest value(s) in the scale, both when there's a tie: '13 or 17'."""
+    if not scale:
+        return "none"
+    d = min(abs(x - v) for x in scale)
+    return " or ".join(fmt(x) for x in sorted(set(scale)) if abs(x - v) == d)
+
+
+def cmd_audit(args):
+    root = os.path.abspath(args.repo)
+    with open(args.tokens) as fh:
+        ds = json.load(fh)
+    colors = {h.upper(): n for n, h in ds.get("colors", {}).items()}
+    sizes = [float(x) for x in ds.get("type", {}).get("sizes", [])]
+    spacing = [float(x) for x in ds.get("spacing", [])]
+    radii = [float(x) for x in ds.get("radii", [])]
+    exceptions = ds.get("exceptions", [])
+
+    diff = subprocess.run(["git", "-C", root, "diff", "-U0", args.base, "--", "*.swift"],
+                          capture_output=True, text=True, check=True).stdout
+    untracked = subprocess.run(["git", "-C", root, "ls-files", "--others", "--exclude-standard", "--", "*.swift"],
+                               capture_output=True, text=True).stdout.split()
+    added = []  # (file, line, text)
+    cur, ln = None, 0
+    for row in diff.split("\n"):
+        if row.startswith("+++ "):
+            cur = row[6:] if row.startswith("+++ b/") else None
+        elif row.startswith("@@"):
+            ln = int(re.search(r"\+(\d+)", row).group(1))
+        elif row.startswith("+") and cur:
+            added.append((cur, ln, row[1:]))
+            ln += 1
+    for f in untracked:
+        with open(os.path.join(root, f), encoding="utf-8", errors="replace") as fh:
+            added += [(f, i + 1, t) for i, t in enumerate(fh.read().split("\n"))]
+
+    findings = []
+    for f, ln, t in added:
+        if any(fnmatch.fnmatch(f, g) for g in exceptions) or any(fnmatch.fnmatch(f, p) for p in ("*Tests/*", "*UITests/*")):
+            continue
+        code = strip_comments(t)
+        if re.search(r"static\s+(let|var)\s+\w+", code):
+            continue  # a token definition, not a use
+        for m in re.finditer(r"\b(?:UI)?Color\(\s*(?:red|hex|white)\s*:", code):
+            inner = balanced(code, code.index("(", m.start()))
+            res = parse_color_expr(code[m.start():code.index("(", m.start())] + "(" + (inner or "") + ")") if inner else None
+            if res and res[0] == "literal":
+                tok = colors.get(res[1])
+                near = min(colors, key=lambda h: delta_e(h, res[1]), default=None)
+                hint = f"use `{tok}`" if tok else (f"nearest token `{colors[near]}` ({near}, ΔE {delta_e(near, res[1]):.1f})" if near else "no colour tokens defined")
+                findings.append((f, ln, "colour", f"literal {res[1]}: {hint}", t.strip()))
+        for m in re.finditer(r"size:\s*(" + NUM + r")\s*[,)]", code):
+            v = float(m.group(1))
+            if sizes and v not in sizes and (".font(" in code or "Font." in code):
+                findings.append((f, ln, "type", f"size {fmt(v)} not in scale; nearest {nearest(v, sizes)}", t.strip()))
+        for m in re.finditer(r"\.padding\(\s*(?:[^,()]+,\s*)?(" + NUM + r")\s*\)|spacing:\s*(" + NUM + r")", code):
+            v = float(m.group(1) or m.group(2))
+            if spacing and v not in spacing and v != 0:
+                findings.append((f, ln, "spacing", f"{fmt(v)} not in scale; nearest {nearest(v, spacing)}", t.strip()))
+        for m in re.finditer(r"cornerRadius:?\s*\(?\s*(" + NUM + r")", code):
+            v = float(m.group(1))
+            if radii and v not in radii:
+                findings.append((f, ln, "radius", f"{fmt(v)} not in scale; nearest {nearest(v, radii)}", t.strip()))
+
+    print(f"# Design system audit\n\nLines added since `{args.base}` (plus untracked files): {len(added)}. Findings: {len(findings)}.\n")
+    for f, ln, cat, msg, src in findings:
+        print(f"- `{f}:{ln}` **{cat}**: {msg}\n  `{src[:140]}`")
+    sys.exit(1 if findings else 0)
+
+
+# ---------------------------------------------------------------- html
+
+EASE = {"easeOut": "cubic-bezier(0,0,.58,1)", "easeIn": "cubic-bezier(.42,0,1,1)",
+        "easeInOut": "cubic-bezier(.42,0,.58,1)", "linear": "linear"}
+WEIGHTS = {"ultraLight": 100, "thin": 200, "light": 300, "regular": 400, "medium": 500,
+           "semibold": 600, "bold": 700, "heavy": 800, "black": 900}
+NAMED = {"white": "#FFFFFF", "black": "#000000", "gray": "#8E8E93", "grey": "#8E8E93", "clear": "transparent"}
+
+
+def derive_theme(token_hex, usage):
+    """Dress the docs in the product's own palette: darkest, most-used light, loudest colours."""
+    toks = [(k, v) for k, v in token_hex.items() if v.startswith("#")]
+    if not toks:
+        return {"dark": "#1D1D1B", "light": "#FAF9F5", "accent": "#C9F03C", "accent2": "#C9F03C", "glow": "#FAF9F5"}
+    lab = {k: hex_to_lab(v) for k, v in toks}
+    hx = dict(toks)
+    darks = [k for k in lab if lab[k][0] < 30] or [min(lab, key=lambda k: lab[k][0])]
+    dark = max(darks, key=lambda k: usage.get(k, 0))
+    lights = [k for k in lab if lab[k][0] > 90] or [max(lab, key=lambda k: lab[k][0])]
+    light = max(lights, key=lambda k: usage.get(k, 0))
+    chroma = {k: math.hypot(lab[k][1], lab[k][2]) for k in lab}
+    loud = sorted([k for k in lab if chroma[k] > 35], key=lambda k: -(usage.get(k, 0) + 1) * chroma[k])
+    accent = loud[0] if loud else light
+    accent2 = loud[1] if len(loud) > 1 else accent
+    glow = next((k for k in lights if k != light), light)
+    return {"dark": hx[dark], "light": hx[light], "accent": hx[accent], "accent2": hx[accent2], "glow": hx[glow]}
+
+
+def render_html(data, root, out, usage, used_in, brand=None):
+    import html as H
+    import shutil
+    from datetime import date
+    e = H.escape
+    brand = brand or {}
+    project = brand.get("name") or os.path.basename(root.rstrip("/"))
+    defs = data.get("token_defs", [])
+    color_tokens = [d for d in defs if d["kind"] == "color"]
+    token_hex = {d["value"]: d["resolved"] for d in color_tokens if str(d["resolved"]).startswith("#")}
+    for d in color_tokens:
+        if d["value"] not in token_hex:
+            nm = re.search(r"\.(white|black)\b", str(d["resolved"]))
+            if nm:
+                token_hex[d["value"]] = NAMED[nm.group(1)]
+    T = derive_theme(token_hex, usage)
+
+    # Fonts: copy the product's font files so the docs speak in its own type.
+    font_files = {}
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        for f in files:
+            if f.lower().endswith((".ttf", ".otf")):
+                os.makedirs(os.path.join(out, "fonts"), exist_ok=True)
+                shutil.copy2(os.path.join(d, f), os.path.join(out, "fonts", f))
+                font_files[os.path.splitext(f)[0].lower()] = f
+    names = {n["value"]: n["resolved"] for n in data.get("font_names", [])}
+    fam_defs = [d for d in defs if d["kind"] == "font-family"]
+    face_of_func = {d["value"].replace("(size:)", ""): d["resolved"] for d in fam_defs}
+
+    def face_file(name):
+        if not name:
+            return None
+        n = name.lower()
+        if n in font_files:
+            return n
+        for stem in font_files:
+            if n.split("-")[0].startswith(stem.split("-")[0]) or stem.split("-")[0].startswith(n.split("-")[0]):
+                return stem
+        return None
+
+    def resolve_face(family):
+        if family == "system":
+            return ("System · SF Pro", None)
+        if family.startswith("custom:"):
+            name = names.get(family[7:], family[7:])
+            return (name, face_file(name))
+        name = face_of_func.get(family, family)
+        return (f"{family.split('.')[-1]} · {name}" if name else family, face_file(name))
+
+    pick = lambda words: next((face_file(d["resolved"]) for d in fam_defs if any(w in d["value"].lower() for w in words)), None)
+    display = pick(["display", "headline", "title"]) or (face_file(fam_defs[0]["resolved"]) if fam_defs else None)
+    editorial = pick(["editorial", "serif", "body"]) or (face_file(fam_defs[1]["resolved"]) if len(fam_defs) > 1 else None)
+    f_display = f"'f-{display}', Impact, 'Arial Narrow', sans-serif" if display else "Impact, 'Arial Narrow', sans-serif"
+    f_edit = f"'f-{editorial}', 'Iowan Old Style', Georgia, serif" if editorial else "'Iowan Old Style', Georgia, serif"
+    css_faces = "".join(f"@font-face{{font-family:'f-{stem}';src:url('fonts/{e(fn)}');font-display:block}}" for stem, fn in font_files.items())
+
+    pill = lambda text, tone="": f'<span class="pill {tone}">{e(text)}</span>'
+    file_of = lambda r: f"{r['file'].split('/')[-1]}:{r['line']}"
+
+    # ---- findings
+    findings = []
+    for d in color_tokens + fam_defs:
+        if usage.get(d["value"].replace("(size:)", ""), 0) == 0:
+            findings.append(("Unused", f"<code>{e(d['value'])}</code> is defined and never used.", "warn"))
+    rev = defaultdict(list)
+    for k, v in token_hex.items():
+        rev[v].append(k)
+    hexes = sorted(rev)
+    near_dupes = set()
+    for i, a in enumerate(hexes):
+        for b in hexes[i + 1:]:
+            if delta_e(a, b) < 3:
+                near_dupes.update(rev[a] + rev[b])
+                findings.append(("Lookalikes", f"<code>{e(rev[a][0])}</code> and <code>{e(rev[b][0])}</code> are {a} and {b}. ΔE {delta_e(a, b):.1f}: nobody can tell them apart.", "warn"))
+    fonts = data.get("fonts", [])
+    fixed = [r for r in fonts if r["family"] == "system" and isinstance(r["size"], float)]
+    if fixed and not [r for r in fonts if r["family"] == "text-style"]:
+        findings.append(("Dynamic Type", f"{len(fixed)} system fonts have fixed sizes and none use text styles, so text ignores the reader's text-size setting.", "ask"))
+
+    def drift_for(recs, tol, label):
+        cnt = Counter(r["value"] for r in recs if isinstance(r["value"], float))
+        for v, w in probable_drift(cnt, tol):
+            where = ", ".join(file_of(r) for r in recs if r["value"] == v)
+            findings.append((f"Drift · {label}", f"{fmt(v)} ×{cnt[v]} sits next to {fmt(w)} ×{cnt[w]}. <span class=dim>{e(where)}</span>", "drift"))
+    drift_for([dict(r, value=r["size"]) for r in fonts if isinstance(r["size"], float)], 1, "type")
+    drift_for([r for r in data.get("spacing", []) if isinstance(r["value"], float)], 2, "spacing")
+    drift_for(data.get("radii", []), 2, "radius")
+    drift_for(data.get("opacity", []), 0.03, "opacity")
+
+    sec = []  # (id, title, kicker, html)
+
+    # ---- overview
+    all_cnt = Counter(r["size"] for r in fonts if isinstance(r["size"], float))
+    sp = Counter(r["value"] for r in data.get("spacing", []) if isinstance(r["value"], float))
+    rd = Counter(r["value"] for r in data.get("radii", []))
+    mo = Counter(r["value"] for r in data.get("motion", []))
+    op = Counter(r["value"] for r in data.get("opacity", []))
+    nums = [(data.get("files_scanned", 0), "files read"), (len(color_tokens), "colour tokens"), (len(all_cnt), "type sizes"),
+            (len(sp), "spacing values"), (len(rd), "corner radii"), (len(mo), "motion timings")]
+    tiles = "".join(f'<div class="tile"><b>{n}</b><span>{e(l)}</span></div>' for n, l in nums)
+    rows = "".join(f'<li><span class="pill {t}">{e(k)}</span><p>{v}</p></li>' for k, v, t in findings)
+    sec.append(("overview", "Overview", ("Read from the code.", "Not designed in a tool."),
+                f'<div class="tiles">{tiles}</div><h3>Health check <em>{len(findings)}</em></h3><ul class="findings">{rows or "<li><p>Nothing to report.</p></li>"}</ul>'))
+
+    # ---- colour
+    unused_c = [d for d in color_tokens if usage.get(d["value"], 0) == 0]
+    cards = []
+    for d in color_tokens:
+        hv = token_hex.get(d["value"], "#000000")
+        u, fc = usage.get(d["value"], 0), len(used_in.get(d["value"], ()))
+        tags = (pill("unused", "warn") if u == 0 else "") + (pill("lookalike", "warn") if d["value"] in near_dupes else "")
+        cards.append(f'<div class="swatch"><div class="chip" style="background:{hv}"></div><div class="meta"><b>{e(d["value"].split(".", 1)[1])}</b>'
+                     f'<code>{e(hv)}</code><span>{u} uses · {fc} files</span><div>{tags}</div></div></div>')
+    lit = [r for r in data.get("colors", []) if r["kind"] == "literal"]
+    lit_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{r["value"]};opacity:{r.get("opacity") or 1}"></i></div><code>{e(r["value"])}</code><span>{e(file_of(r))}</span></div>' for r in lit)
+    sysc = Counter((r["value"].split(".", 1)[1], r.get("opacity")) for r in data.get("colors", []) if r["kind"] == "system")
+    sys_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{NAMED.get(n, "#888")};opacity:{a if a is not None else 1}"></i></div><code>.{e(n)}{" @ " + fmt(a) if a is not None else ""}</code><span>×{c}</span></div>'
+                        for (n, a), c in sorted(sysc.items(), key=lambda x: (x[0][0], x[0][1] or 1)))
+    sec.append(("colour", "Colour", (f"{len(color_tokens)} colours.", f"{len(unused_c)} never used." if unused_c else "All of them in use."),
+                f'<div class="swatches">{"".join(cards)}</div>'
+                f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose.</p><div class="minis">{lit_cards}</div>'
+                f'<h3>System colours <em>{sum(sysc.values())}</em></h3><p class="note">Black and white at assorted opacities: scrims, shadows, overlays.</p><div class="minis">{sys_cards}</div>'))
+
+    # ---- type
+    specimen = brand.get("specimen") or "The quick brown fox jumps over the lazy dog"
+    drift_sizes = {v for v, _ in probable_drift(all_cnt, 1)}
+    by_face = defaultdict(list)
+    for r in fonts:
+        if isinstance(r["size"], float):
+            by_face[r["family"]].append(r)
+    blocks = []
+    for fam, recs in sorted(by_face.items(), key=lambda x: -len(x[1])):
+        label, stem = resolve_face(fam)
+        ff = f"'f-{stem}', serif" if stem else "-apple-system, 'SF Pro Text', system-ui, sans-serif"
+        cnt = Counter((r["size"], r.get("weight")) for r in recs)
+        rows = []
+        for (size, weight), c in sorted(cnt.items(), key=lambda x: (-x[0][0], str(x[0][1]))):
+            where = sorted({r["file"].split("/")[-1].replace(".swift", "") for r in recs if r["size"] == size and r.get("weight") == weight})
+            rows.append(f'<div class="spec"><div class="sz"><b>{fmt(size)}</b><span>{e(weight or "regular")} · ×{c}</span>{pill("drift?", "drift") if size in drift_sizes else ""}</div>'
+                        f'<div class="txt" style="font-family:{ff};font-size:{size}px;font-weight:{WEIGHTS.get(weight or "regular", 400)}">{e(specimen)}</div>'
+                        f'<div class="wh">{e(", ".join(where[:3]))}{" +" + str(len(where) - 3) if len(where) > 3 else ""}</div></div>')
+        blocks.append(f'<h3>{e(label)} <em>{len(recs)}</em></h3>' + "".join(rows))
+    mx = max(all_cnt.values() or [1])
+    bars = "".join(f'<div class="col"><i style="height:{c / mx * 100}%"></i><b>{fmt(v)}</b></div>' for v, c in sorted(all_cnt.items()))
+    sec.append(("type", "Typography", (f"{len(all_cnt)} sizes.", "A scale needs about eight."),
+                f'<div class="cols">{bars}</div>' + "".join(blocks)))
+
+    # ---- spacing
+    tot, acc, core = sum(sp.values()), 0, 0
+    for v, c in sp.most_common():
+        acc += c
+        core += 1
+        if acc >= tot * 0.8:
+            break
+    sp_drift = {v for v, _ in probable_drift(sp, 2)}
+    rows = "".join(f'<div class="bar"><b>{fmt(v)}</b><div><i style="width:{max(v, 0) * 3}px"></i></div><span>×{c}</span>{pill("drift?", "drift") if v in sp_drift else ""}</div>' for v, c in sorted(sp.items()))
+    sec.append(("spacing", "Spacing", (f"{len(sp)} values.", f"{core} of them do 80% of the work."),
+                f'<p class="note">Padding and stack spacing, drawn at 3×.</p><div class="bars">{rows}</div>'))
+
+    # ---- shape
+    rows = "".join(f'<div class="rad"><div style="border-radius:{v * 2}px"></div><b>{fmt(v)}</b><span>×{c}</span></div>' for v, c in sorted(rd.items()))
+    sec.append(("shape", "Shape", (f"{len(rd)} corner radii,", f"from {fmt(min(rd))} to {fmt(max(rd))}." if rd else "none."),
+                f'<p class="note">Drawn at 2×. Capsules and circles aren\'t counted.</p><div class="rads">{rows}</div>'))
+
+    # ---- elevation
+    def css_color(expr):
+        m = re.match(r"(?:Color)?\.?([\w.]+?)(?:\.opacity\(\s*(" + NUM + r")\s*\))?$", (expr or "").strip())
+        if not m:
+            return "rgba(0,0,0,.3)"
+        a = float(m.group(2)) if m.group(2) else 1
+        hv = token_hex.get(m.group(1)) or NAMED.get(m.group(1).split(".")[-1], "#000000")
+        return f"color-mix(in srgb, {hv} {round(a * 100)}%, transparent)"
+    sh = data.get("shadows", [])
+    cards = []
+    for r in sh:
+        g = dict(re.findall(r"([rxy])(" + NUM + r")", r["value"]))
+        css = f"{g.get('x', 0)}px {g.get('y', 0)}px {float(g.get('r', 0)) * 2}px {css_color(r.get('color'))}"
+        cards.append(f'<div class="el"><div style="box-shadow:{css}"></div><code>{e(r["value"])}</code><span>{e(r.get("color") or "")}</span><span class="dim">{e(file_of(r))}</span></div>')
+    distinct = len({(r["value"], r.get("color")) for r in sh})
+    sec.append(("elevation", "Elevation", (f"{len(sh)} shadows.", "No two the same." if distinct == len(sh) and sh else f"{distinct} distinct."),
+                f'<div class="plate">{"".join(cards)}</div>'))
+
+    # ---- opacity
+    op_drift = {v for v, _ in probable_drift(op, 0.03)}
+    once = sum(1 for c in op.values() if c == 1)
+    rows = "".join(f'<div class="op"><div><i style="opacity:{v}"></i></div><b>{fmt(v)}</b><span>×{c}</span>{pill("drift?", "drift") if v in op_drift else ""}</div>' for v, c in sorted(op.items()))
+    sec.append(("opacity", "Opacity", (f"{len(op)} opacities.", f"{once} used only once."), f'<div class="ops">{rows}</div>'))
+
+    # ---- motion
+    rows = []
+    for v, c in sorted(mo.items(), key=lambda x: -x[1]):
+        m = re.match(r"(\w+) (" + NUM + r")s", v)
+        if m:
+            dur, ease = float(m.group(2)), EASE.get(m.group(1), "ease")
+        else:
+            resp = re.search(r"(?:response|duration):\s*(" + NUM + ")", v)
+            damp = re.search(r"dampingFraction:\s*(" + NUM + ")", v)
+            dur = (float(resp.group(1)) if resp else 0.35) * 1.4
+            ease = "cubic-bezier(.34,1.56,.64,1)" if damp and float(damp.group(1)) < 0.7 else "cubic-bezier(.22,1,.36,1)"
+        rows.append(f'<div class="mo" style="--d:{dur}s;--e:{ease}"><code>{e(v)}</code><span>×{c}</span><div class="track"><i></i></div></div>')
+    sec.append(("motion", "Motion", (f"{len(mo)} timings.", "Hover to play."),
+                f'<button class="cta" onclick="document.body.classList.toggle(\'playall\')">Play all <i>→</i></button><div class="mos">{"".join(rows)}</div>'))
+
+    # ---- page
+    word = brand.get("wordmark") or [w.upper() for w in project.split()][:2] or [project.upper()]
+    mark = brand.get("mark", "")
+    lockup = "".join(f'<span>{e(w)}{f"<sup>{e(mark)}</sup>" if i == len(word) - 1 and mark else ""}</span>' for i, w in enumerate(word))
+    ticker = brand.get("ticker") or "DESIGN SYSTEM * READ FROM THE CODE"
+    tick = "".join(f"<span>{e(ticker)} * </span>" for _ in range(8))
+    nav = "".join(f'<a href="#{k}" data-k="{k}"><em>{i:02d}</em>{e(t)}</a>' for i, (k, t, _, _) in enumerate(sec, 1))
+    body = "".join(
+        f'<section id="{k}"><header><em class="num">{i:02d}</em><h2>{e(t)}</h2><p class="kicker">{e(a)}<br><span>{e(b)}</span></p></header>{c}</section>'
+        for i, (k, t, (a, b), c) in enumerate(sec, 1))
+    page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{e(project)} · Design system</title><style>{css_faces}
+:root{{--dark:{T['dark']};--light:{T['light']};--acc:{T['accent']};--acc2:{T['accent2']};--glow:{T['glow']};
+--d:{f_display};--ed:{f_edit};--line:color-mix(in srgb,var(--light) 14%,transparent);--soft:color-mix(in srgb,var(--light) 62%,transparent);
+--card:color-mix(in srgb,var(--light) 5%,var(--dark))}}
+*{{box-sizing:border-box}}html{{scroll-behavior:smooth;scroll-padding-top:24px}}
+body{{margin:0;background:var(--dark);color:var(--light);font:15px/1.55 -apple-system,'SF Pro Text',system-ui,sans-serif;-webkit-font-smoothing:antialiased}}
+code{{font:12px/1.4 ui-monospace,'SF Mono',Menlo,monospace;color:var(--soft)}}.dim{{color:var(--soft)}}
+/* hero */
+.hero{{position:relative;height:92vh;min-height:620px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}}
+.glow{{position:absolute;inset:-10%;filter:url(#goo)}}.glow i{{position:absolute;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--glow),var(--acc) 38%,var(--acc2) 75%);animation:roam var(--t) ease-in-out infinite alternate}}
+.glow i:nth-child(1){{--t:23s;width:34vw;height:34vw;left:4%;top:8%}}.glow i:nth-child(2){{--t:29s;width:26vw;height:26vw;left:58%;top:2%;animation-delay:-8s}}
+.glow i:nth-child(3){{--t:31s;width:22vw;height:22vw;left:30%;top:52%;animation-delay:-14s}}.glow i:nth-child(4){{--t:19s;width:16vw;height:16vw;left:72%;top:56%;animation-delay:-5s}}
+.glow i:nth-child(5){{--t:37s;width:12vw;height:12vw;left:14%;top:66%;animation-delay:-20s}}.glow i:nth-child(6){{--t:27s;width:18vw;height:18vw;left:46%;top:24%;animation-delay:-11s}}
+@keyframes roam{{0%{{transform:translate(0,0) scale(1)}}33%{{transform:translate(9vw,7vh) scale(1.12)}}66%{{transform:translate(-6vw,12vh) scale(.9)}}100%{{transform:translate(5vw,-8vh) scale(1.05)}}}}
+.lockup{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--d);text-transform:uppercase;
+font-size:clamp(72px,15vw,230px);line-height:.84;letter-spacing:-.03em;color:var(--light);text-shadow:0 0 28px color-mix(in srgb,var(--dark) 55%,transparent)}}
+.lockup span{{display:block;position:relative}}.lockup sup{{position:absolute;font-size:.22em;top:.08em;right:-.32em;line-height:1}}
+.lockup small{{display:block;font:italic 400 clamp(22px,2.4vw,34px)/1 var(--ed);text-transform:none;letter-spacing:0;margin-top:1.1em;color:var(--acc);background:var(--dark);padding:.42em 1.1em .5em;border-radius:999px;text-shadow:none}}
+.ticker{{position:relative;white-space:nowrap;overflow:hidden;font:italic 400 clamp(30px,3.4vw,42px)/1 var(--ed);color:var(--acc);padding:18px 0 20px;background:var(--dark);border-top:1px solid var(--line);text-shadow:0 0 10px color-mix(in srgb,var(--dark) 55%,transparent)}}
+.ticker div{{display:inline-block;animation:tick 60s linear infinite}}@keyframes tick{{to{{transform:translateX(-50%)}}}}
+/* layout */
+.wrap{{display:grid;grid-template-columns:250px 1fr;border-top:1px solid var(--line)}}
+nav{{position:sticky;top:0;height:100vh;padding:40px 28px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}}
+nav .wm{{font:400 30px/.78 var(--d);text-transform:uppercase;letter-spacing:-.02em;margin-bottom:6px}}nav .wm span{{display:block}}
+nav .sub{{font:italic 20px/1 var(--ed);color:var(--acc);margin-bottom:36px}}
+nav a{{display:flex;align-items:baseline;gap:12px;color:var(--light);text-decoration:none;font:400 19px/1 var(--d);text-transform:uppercase;letter-spacing:.01em;padding:10px 16px;border-radius:999px;transition:none}}
+nav a em{{font:italic 15px var(--ed);color:var(--soft)}}nav a:hover{{color:var(--acc)}}
+nav a.on{{background:var(--acc);color:var(--dark);outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset:-4px}}nav a.on em{{color:var(--dark)}}
+nav .soon{{margin-top:auto;font:italic 17px var(--ed);color:var(--soft)}}
+main{{padding:24px 72px 140px;min-width:0}}
+section{{padding:96px 0;border-bottom:1px solid var(--line)}}
+header{{display:grid;grid-template-columns:auto 1fr;column-gap:28px;align-items:end;margin-bottom:56px}}
+.num{{font:italic 400 40px/1 var(--ed);color:var(--acc);grid-row:1}}
+h2{{margin:0;font:400 clamp(72px,9vw,140px)/.8 var(--d);text-transform:uppercase;letter-spacing:-.02em}}
+.kicker{{grid-column:1/-1;margin:26px 0 0;font:italic 400 32px/1.15 var(--ed)}}.kicker span{{color:var(--acc)}}
+h3{{display:flex;align-items:baseline;gap:12px;margin:64px 0 18px;font:400 24px/1 var(--d);text-transform:uppercase;letter-spacing:.02em}}
+h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color:var(--soft);margin:-6px 0 22px}}
+.pill{{display:inline-block;font:600 10.5px/1 -apple-system,system-ui;letter-spacing:.08em;text-transform:uppercase;padding:6px 11px;border-radius:999px;white-space:nowrap}}
+.pill.drift{{background:var(--acc);color:var(--dark);outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset:-3px}}
+.pill.warn{{background:var(--light);color:var(--dark)}}.pill.ask{{border:1px dashed var(--acc);color:var(--acc)}}
+/* overview */
+.tiles{{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}}.tile{{background:var(--card);border-radius:22px;padding:26px 22px 22px}}
+.tile b{{display:block;font:400 64px/.9 var(--d);color:var(--acc)}}.tile span{{display:block;margin-top:10px;font:italic 18px/1.1 var(--ed);color:var(--soft)}}
+.findings{{list-style:none;margin:0;padding:0}}.findings li{{display:grid;grid-template-columns:170px 1fr;gap:20px;align-items:baseline;padding:16px 0;border-bottom:1px solid var(--line)}}.findings p{{margin:0}}
+/* colour */
+.swatches{{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}}
+.swatch{{background:var(--card);border-radius:24px;overflow:hidden}}.swatch .chip{{height:200px;box-shadow:inset 0 0 0 1px var(--line);border-radius:24px 24px 0 0}}
+.swatch .meta{{padding:16px 18px 18px;display:flex;flex-direction:column;gap:3px}}.swatch b{{font:400 26px/1 var(--d);text-transform:uppercase}}.swatch span{{color:var(--soft);font-size:13px}}.swatch .pill{{margin:8px 6px 0 0}}
+.minis{{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px}}.mini{{display:flex;flex-direction:column;gap:2px;font-size:12px}}.mini span{{color:var(--soft)}}
+.mini .chip{{height:72px;border-radius:16px;overflow:hidden;margin-bottom:8px}}.mini .chip i{{display:block;height:100%}}
+.check{{background:repeating-conic-gradient(color-mix(in srgb,var(--light) 10%,var(--dark)) 0 25%,var(--dark) 0 50%) 0 0/14px 14px}}
+/* type */
+.cols{{display:flex;align-items:flex-end;gap:6px;height:180px;padding-bottom:26px;margin-bottom:10px}}.col{{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}}
+.col i{{width:100%;background:var(--acc);border-radius:8px 8px 3px 3px;min-height:4px}}.col b{{position:absolute;bottom:-24px;font:italic 400 16px var(--ed);color:var(--soft)}}
+.spec{{display:grid;grid-template-columns:150px 1fr 170px;gap:24px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--line)}}
+.sz b{{font:400 28px/1 var(--d);color:var(--acc);margin-right:8px}}.sz span{{font-size:12px;color:var(--soft)}}.sz .pill{{margin-top:6px}}
+.txt{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15}}.wh{{font-size:11px;color:var(--soft);text-align:right}}
+/* spacing */
+.bars{{display:flex;flex-direction:column;gap:7px}}.bar{{display:grid;grid-template-columns:44px 310px 46px auto;gap:14px;align-items:center}}
+.bar b{{font:400 20px/1 var(--d);text-align:right}}.bar i{{display:block;height:18px;min-width:3px;background:var(--acc);border-radius:999px}}.bar span{{color:var(--soft);font-size:12px}}.bar .pill{{justify-self:start}}
+/* shape */
+.rads{{display:flex;flex-wrap:wrap;gap:30px}}.rad{{display:flex;flex-direction:column;align-items:center;gap:6px}}.rad div{{width:120px;height:120px;border:1.5px solid var(--light);background:var(--card)}}
+.rad b{{font:400 24px/1 var(--d)}}.rad span{{font-size:12px;color:var(--soft)}}
+/* elevation */
+.plate{{background:var(--light);color:var(--dark);border-radius:32px;padding:44px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:36px 28px}}
+.plate code,.plate .dim{{color:color-mix(in srgb,var(--dark) 60%,transparent)}}.el{{display:flex;flex-direction:column;gap:3px;font-size:12px}}.el div{{height:120px;background:#fff;border-radius:22px;margin-bottom:16px}}
+/* opacity */
+.ops{{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:16px}}.op{{display:flex;flex-direction:column;align-items:flex-start;gap:3px}}
+.op div{{width:100%;height:76px;border-radius:18px;border:1px solid var(--line);overflow:hidden}}.op i{{display:block;height:100%;background:var(--acc)}}.op b{{font:400 20px/1 var(--d);margin-top:6px}}.op span{{font-size:12px;color:var(--soft)}}
+/* motion */
+.cta{{display:inline-flex;align-items:center;gap:18px;background:var(--acc);color:var(--dark);border:0;border-radius:999px;padding:8px 8px 8px 26px;font:400 22px/1 var(--d);text-transform:uppercase;cursor:pointer;
+outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset:-4px;margin-bottom:24px}}.cta i{{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:var(--dark);color:var(--acc);font-style:normal;font-family:system-ui}}
+.cta:active{{opacity:.72;transform:scale(.97)}}
+.mo{{display:grid;grid-template-columns:330px 46px 1fr;gap:18px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}}.mo code{{color:var(--light)}}.mo span{{color:var(--soft);font-size:12px}}
+.track{{position:relative;height:22px}}.track:before{{content:"";position:absolute;left:0;right:0;top:10px;border-top:1px dashed var(--line)}}
+.track i{{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);transition:left var(--d) var(--e)}}.mo:hover .track i,.playall .track i{{left:calc(100% - 20px)}}
+footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/.75 var(--d);text-transform:uppercase;letter-spacing:-.02em}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
+@media(prefers-reduced-motion:reduce){{.glow i,.ticker div{{animation:none}}.track i{{transition:none}}}}
+@media(max-width:1000px){{.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
+main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><filter id="goo"><feGaussianBlur in="SourceGraphic" stdDeviation="22" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -11"/></filter></svg>
+<div class="hero"><div class="glow"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="lockup">{lockup}<small>Design system</small></div>
+<div class="ticker"><div>{tick}</div></div></div>
+<div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}<div class="soon">Components, coming next.</div></nav>
+<main>{body}<footer><div class="wm">{lockup}</div><p>Generated from the code on {date.today().strftime('%-d %B %Y')}. Nothing here is maintained by hand.</p></footer></main></div>
+<script>
+const links=[...document.querySelectorAll('nav a')];
+const io=new IntersectionObserver(es=>es.forEach(x=>{{if(x.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.dataset.k===x.target.id))}}),{{rootMargin:'-40% 0px -55% 0px'}});
+document.querySelectorAll('section').forEach(s=>io.observe(s));
+</script></body></html>"""
+    with open(os.path.join(out, "index.html"), "w") as fh:
+        fh.write(page)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("extract")
+    e.add_argument("repo")
+    e.add_argument("--out", required=True)
+    e.add_argument("--exclude", action="append", default=[], help="glob of repo-relative paths to skip")
+    e.add_argument("--brand", help="optional JSON: name, wordmark (list of lines), mark, ticker, specimen")
+    a = sub.add_parser("audit")
+    a.add_argument("repo")
+    a.add_argument("--tokens", required=True)
+    a.add_argument("--base", default="HEAD")
+    args = ap.parse_args()
+    {"extract": cmd_extract, "audit": cmd_audit}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

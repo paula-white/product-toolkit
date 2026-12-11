@@ -1,0 +1,379 @@
+{
+ "token_defs": [
+  {
+   "file": "Design/Palette.swift",
+   "line": 5,
+   "value": "Palette.ink",
+   "code": "static let ink = Color(red: 28.0 / 255.0, green: 27.0 / 255.0, blue: 34.0 / 255.0)",
+   "kind": "color",
+   "resolved": "#1C1B22"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 6,
+   "value": "Palette.paper",
+   "code": "static let paper = Color(hex: \"FAF6EE\")",
+   "kind": "color",
+   "resolved": "#FAF6EE"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 8,
+   "value": "Palette.paperWarm",
+   "code": "static let paperWarm = Color(hex: \"FBF5EC\")",
+   "kind": "color",
+   "resolved": "#FBF5EC"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 9,
+   "value": "Palette.coral",
+   "code": "static let coral = Color(hex: \"FF6B5B\")",
+   "kind": "color",
+   "resolved": "#FF6B5B"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 10,
+   "value": "Palette.teal",
+   "code": "static let teal = Color(hex: \"1FB5A8\")",
+   "kind": "color",
+   "resolved": "#1FB5A8"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 12,
+   "value": "Palette.plum",
+   "code": "static let plum = Color(hex: \"6B3FA0\")",
+   "kind": "color",
+   "resolved": "#6B3FA0"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 18,
+   "value": "AppFont.display(size:)",
+   "code": "static func display(size: CGFloat) -> Font {",
+   "kind": "font-family",
+   "resolved": "Fraunces-Black"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 22,
+   "value": "AppFont.body(size:)",
+   "code": "static func body(size: CGFloat) -> Font {",
+   "kind": "font-family",
+   "resolved": ""
+  }
+ ],
+ "fonts": [
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 9,
+   "value": 40.0,
+   "code": ".font(AppFont.display(size: 40))",
+   "family": "AppFont.display",
+   "size": 40.0,
+   "weight": null
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 12,
+   "value": 17.0,
+   "code": ".font(.system(size: 17))",
+   "family": "system",
+   "size": 17.0,
+   "weight": null
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 19,
+   "value": 17.0,
+   "code": ".font(.system(size: 17, weight: .semibold))",
+   "family": "system",
+   "size": 17.0,
+   "weight": "semibold"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 39,
+   "value": 17.0,
+   "code": ".font(.system(size: 17, weight: .semibold))",
+   "family": "system",
+   "size": 17.0,
+   "weight": "semibold"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 41,
+   "value": 13.0,
+   "code": ".font(.system(size: 13))",
+   "family": "system",
+   "size": 13.0,
+   "weight": null
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 9,
+   "value": 34.0,
+   "code": ".font(AppFont.display(size: 34))",
+   "family": "AppFont.display",
+   "size": 34.0,
+   "weight": null
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 15,
+   "value": 15.0,
+   "code": ".font(.system(size: 15))",
+   "family": "system",
+   "size": 15.0,
+   "weight": null
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 29,
+   "value": 17.0,
+   "code": "Text(title).font(.system(size: 17))",
+   "family": "system",
+   "size": 17.0,
+   "weight": null
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 32,
+   "value": 13.0,
+   "code": ".font(.system(size: 13, weight: .semibold))",
+   "family": "system",
+   "size": 13.0,
+   "weight": "semibold"
+  }
+ ],
+ "colors": [
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 42,
+   "value": "system:.black",
+   "code": ".foregroundStyle(.black.opacity(0.5))",
+   "kind": "system",
+   "opacity": 0.5
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 46,
+   "value": "system:.white",
+   "code": ".background(.white, in: RoundedRectangle(cornerRadius: 16))",
+   "kind": "system",
+   "opacity": null
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 47,
+   "value": "system:.black",
+   "code": ".shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)",
+   "kind": "system",
+   "opacity": 0.12
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 20,
+   "value": "#FF6C5C",
+   "code": ".foregroundStyle(Color(hex: \"FF6C5C\"))",
+   "kind": "literal",
+   "opacity": null
+  }
+ ],
+ "spacing": [
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 20,
+   "value": 24.0,
+   "code": ".padding(.horizontal, 24)",
+   "source": "padding",
+   "edges": ".horizontal"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 21,
+   "value": 12.0,
+   "code": ".padding(.vertical, 12)",
+   "source": "padding",
+   "edges": ".vertical"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 24,
+   "value": 24.0,
+   "code": ".padding(24)",
+   "source": "padding",
+   "edges": "all"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 45,
+   "value": 16.0,
+   "code": ".padding(16)",
+   "source": "padding",
+   "edges": "all"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 7,
+   "value": 16.0,
+   "code": "VStack(alignment: .leading, spacing: 16) {",
+   "source": "stack",
+   "edges": ""
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 33,
+   "value": 12.0,
+   "code": "HStack(spacing: 12) {",
+   "source": "stack",
+   "edges": ""
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 37,
+   "value": 4.0,
+   "code": "VStack(alignment: .leading, spacing: 4) {",
+   "source": "stack",
+   "edges": ""
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 17,
+   "value": 15.0,
+   "code": ".padding(.top, 15)",
+   "source": "padding",
+   "edges": ".top"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 21,
+   "value": 16.0,
+   "code": ".padding(16)",
+   "source": "padding",
+   "edges": "all"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 23,
+   "value": 24.0,
+   "code": ".padding(24)",
+   "source": "padding",
+   "edges": "all"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 34,
+   "value": 16.0,
+   "code": ".padding(16)",
+   "source": "padding",
+   "edges": "all"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 7,
+   "value": 16.0,
+   "code": "VStack(spacing: 16) {",
+   "source": "stack",
+   "edges": ""
+  }
+ ],
+ "radii": [
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 34,
+   "value": 8.0,
+   "code": "RoundedRectangle(cornerRadius: 8)"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 46,
+   "value": 16.0,
+   "code": ".background(.white, in: RoundedRectangle(cornerRadius: 16))"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 35,
+   "value": 15.0,
+   "code": ".background(Palette.paperWarm, in: RoundedRectangle(cornerRadius: 15))"
+  }
+ ],
+ "shadows": [
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 47,
+   "value": "r12 x0 y6",
+   "code": ".shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)",
+   "color": ".black.opacity(0.12)"
+  }
+ ],
+ "opacity": [
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 13,
+   "value": 0.7,
+   "code": ".foregroundStyle(Palette.ink.opacity(0.7))"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 42,
+   "value": 0.5,
+   "code": ".foregroundStyle(.black.opacity(0.5))"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 47,
+   "value": 0.12,
+   "code": ".shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 16,
+   "value": 0.68,
+   "code": ".foregroundStyle(Palette.ink.opacity(0.68))"
+  }
+ ],
+ "motion": [
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 17,
+   "value": "easeOut 0.3s",
+   "code": "withAnimation(.easeOut(duration: 0.3)) { open.toggle() }"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 24,
+   "value": "spring(response: 0.4, dampingFraction: 0.8)",
+   "code": ".animation(.spring(response: 0.4, dampingFraction: 0.8), value: expanded)"
+  }
+ ],
+ "token_usage": {
+  "AppFont.display": {
+   "uses": 2,
+   "files": 2
+  },
+  "Palette.coral": {
+   "uses": 1,
+   "files": 1
+  },
+  "Palette.ink": {
+   "uses": 3,
+   "files": 2
+  },
+  "Palette.paper": {
+   "uses": 1,
+   "files": 1
+  },
+  "Palette.paperWarm": {
+   "uses": 1,
+   "files": 1
+  },
+  "Palette.teal": {
+   "uses": 1,
+   "files": 1
+  }
+ },
+ "files_scanned": 3
+}

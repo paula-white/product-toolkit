@@ -1,0 +1,132 @@
+"""Tests for ds_swift.py, run against the fictional SampleApp fixture.
+
+    python3 -m unittest discover -s skills/design-system/tests
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "..", "scripts", "ds_swift.py")
+FIXTURE = os.path.join(HERE, "fixtures", "SampleApp")
+BRAND = os.path.join(HERE, "fixtures", "brand.json")
+
+
+def run(*args, cwd=None):
+    return subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, cwd=cwd)
+
+
+class ExtractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.out = tempfile.mkdtemp()
+        res = run("extract", FIXTURE, "--out", cls.out, "--brand", BRAND)
+        assert res.returncode == 0, res.stderr
+        with open(os.path.join(cls.out, "inventory.json")) as fh:
+            cls.inv = json.load(fh)
+        with open(os.path.join(cls.out, "inventory.md")) as fh:
+            cls.md = fh.read()
+        with open(os.path.join(cls.out, "index.html")) as fh:
+            cls.html = fh.read()
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.out)
+
+    def test_finds_colour_tokens_with_resolved_hex(self):
+        tokens = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "color"}
+        self.assertEqual(tokens["Palette.ink"], "#1C1B22")
+        self.assertEqual(tokens["Palette.coral"], "#FF6B5B")
+        self.assertEqual(len(tokens), 6)
+
+    def test_resolves_font_family_through_a_constant(self):
+        fam = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "font-family"}
+        self.assertEqual(fam["AppFont.display(size:)"], "Fraunces-Black")
+
+    def test_counts_token_usage_and_flags_unused(self):
+        self.assertEqual(self.inv["token_usage"]["Palette.ink"]["uses"], 3)
+        self.assertNotIn("Palette.plum", self.inv["token_usage"])
+        self.assertIn("**Defined but unused:** `Palette.plum`", self.md)
+
+    def test_flags_lookalike_colours(self):
+        self.assertIn("#FAF6EE / #FBF5EC", self.md)
+
+    def test_matches_inline_literal_to_nearest_token(self):
+        self.assertIn("#FF6C5C ≈ `Palette.coral`", self.md)
+
+    def test_flags_spacing_drift(self):
+        self.assertIn("15 ×1 → 16 ×5", self.md)
+
+    def test_reads_fonts_shadows_and_motion(self):
+        sizes = sorted(r["size"] for r in self.inv["fonts"] if r["size"] is not None)
+        self.assertEqual(sizes, [13, 13, 15, 17, 17, 17, 17, 34, 40])
+        self.assertEqual(self.inv["shadows"][0]["value"], "r12 x0 y6")
+        self.assertEqual({m["value"] for m in self.inv["motion"]},
+                         {"easeOut 0.3s", "spring(response: 0.4, dampingFraction: 0.8)"})
+
+    def test_ignores_comments(self):
+        self.assertFalse(any("Drift:" in r["code"] for r in self.inv["fonts"]))
+
+    def test_report_has_no_absolute_paths(self):
+        self.assertNotIn(os.path.expanduser("~"), self.md)
+        self.assertNotIn(os.path.expanduser("~"), self.html)
+
+    def test_html_wears_the_brand(self):
+        self.assertIn("SAMPLE", self.html)
+        self.assertIn("--acc:#FF6B5B", self.html)  # loudest, most-used colour becomes the accent
+        self.assertIn("--dark:#1C1B22", self.html)
+
+
+class AuditTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        shutil.copytree(FIXTURE, os.path.join(self.repo, "App"))
+        git = lambda *a: subprocess.run(["git", "-C", self.repo, *a], check=True, capture_output=True)
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+        self.tokens = os.path.join(self.repo, "design-system.json")
+        with open(self.tokens, "w") as fh:
+            json.dump({"colors": {"Palette.coral": "#FF6B5B", "Palette.ink": "#1C1B22"},
+                       "type": {"sizes": [13, 17, 34, 40]}, "spacing": [4, 8, 12, 16, 24],
+                       "radii": [8, 16], "exceptions": ["App/Motion/*"]}, fh)
+
+    def tearDown(self):
+        shutil.rmtree(self.repo)
+
+    def add_view(self, path, body):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as fh:
+            fh.write(body)
+
+    def test_clean_change_passes(self):
+        self.add_view("App/Screens/New.swift",
+                      'Text("Hi").font(.system(size: 17)).padding(16).background(Palette.coral, in: RoundedRectangle(cornerRadius: 8))\n')
+        res = run("audit", self.repo, "--tokens", self.tokens)
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+    def test_off_system_values_are_flagged(self):
+        self.add_view("App/Screens/New.swift",
+                      'VStack(spacing: 13) { Text("Hi").font(.system(size: 15)) }\n'
+                      '.foregroundStyle(Color(hex: "FF6C5C"))\n'
+                      '.clipShape(RoundedRectangle(cornerRadius: 19))\n')
+        res = run("audit", self.repo, "--tokens", self.tokens)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("size 15 not in scale; nearest 13 or 17", res.stdout)
+        self.assertIn("13 not in scale; nearest 12", res.stdout)
+        self.assertIn("nearest token `Palette.coral`", res.stdout)
+        self.assertIn("19 not in scale; nearest 16", res.stdout)
+
+    def test_exceptions_are_skipped(self):
+        self.add_view("App/Motion/Confetti.swift", 'Circle().fill(Color(hex: "00FF00")).padding(7)\n')
+        res = run("audit", self.repo, "--tokens", self.tokens)
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

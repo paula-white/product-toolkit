@@ -1,0 +1,16 @@
+{
+  "colors": {
+    "Palette.ink": "#1C1B22",
+    "Palette.paper": "#FAF6EE",
+    "Palette.accent": "#FF6B5B"
+  },
+  "type": {
+    "sizes": [13, 15, 17, 22, 28, 34]
+  },
+  "spacing": [4, 8, 12, 16, 24, 32],
+  "radii": [8, 16, 24],
+  "exceptions": [
+    "*/Motion/*",
+    "*/Illustrations/*"
+  ]
+}
