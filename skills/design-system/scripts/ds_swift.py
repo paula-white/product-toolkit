@@ -445,6 +445,8 @@ def token_aliases(texts):
                 out[f"{owner}.{m.group(1)}"] = fmt(safe_arith(rhs))
             elif re.match(r"Font\.(?:custom|system)\(", rhs):
                 out[f"{owner}.{m.group(1)}"] = rhs[4:]
+            elif re.match(r"Animation\.\w+\(", rhs):
+                out[f"{owner}.{m.group(1)}"] = rhs[9:]
             elif re.fullmatch(r"[A-Z]\w*\.\w+(?:\.opacity\(\s*" + NUM + r"\s*\))?", rhs):
                 refs[f"{owner}.{m.group(1)}"] = rhs
     # Only follow a reference to a token this project defines (not Color.black and friends).
