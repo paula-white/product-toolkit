@@ -813,7 +813,7 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     drift_for([dict(r, value=r["size"]) for r in fonts if isinstance(r["size"], float)], 1, "type")
     drift_for([r for r in data.get("spacing", []) if isinstance(r["value"], float)], 2, "spacing")
     drift_for(data.get("radii", []), 2, "radius")
-    drift_for(data.get("opacity", []), 0.03, "opacity")
+    drift_for([r for r in data.get("opacity", []) if not any(fnmatch.fnmatch(r["file"], g) for g in (system or {}).get("exceptions", []))], 0.03, "opacity")
 
     # Benchmarks (references/best-practices.md): a 4pt grid, and a type scale of about ten sizes or fewer.
     spv = [r["value"] for r in data.get("spacing", []) if isinstance(r["value"], float) and r["value"] > 0]
@@ -834,7 +834,9 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     sp = Counter(r["value"] for r in data.get("spacing", []) if isinstance(r["value"], float))
     rd = Counter(r["value"] for r in data.get("radii", []))
     mo = Counter(r["value"] for r in data.get("motion", []))
-    op = Counter(r["value"] for r in data.get("opacity", []))
+    # Opacities inside exception folders (effects, glow, generated art) are deliberate: keep them off the page.
+    in_exception = lambda r: any(fnmatch.fnmatch(r["file"], g) for g in (system or {}).get("exceptions", []))
+    op = Counter(r["value"] for r in data.get("opacity", []) if not in_exception(r))
     nums = [(data.get("files_scanned", 0), "files read"), (len(color_tokens), "colour tokens"), (len(all_cnt), "type sizes"),
             (len(sp), "spacing values"), (len(rd), "corner radii"), (len(mo), "motion timings")]
     tiles = "".join(f'<div class="tile"><b>{n}</b><span>{e(l)}</span></div>' for n, l in nums)

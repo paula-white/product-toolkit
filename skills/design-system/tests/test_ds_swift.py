@@ -79,6 +79,19 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("The one card shadow.", self.html)
         self.assertIn("6 colours, plus 1 for effects.", self.html)
 
+    def test_opacities_in_exception_folders_are_left_off(self):
+        out = tempfile.mkdtemp()
+        repo = os.path.join(out, "App")
+        shutil.copytree(FIXTURE, repo)
+        with open(os.path.join(repo, "design-system.json"), "w") as fh:
+            json.dump({"exceptions": ["Screens/SettingsView.swift"]}, fh)
+        run("extract", repo, "--out", os.path.join(out, "o"))
+        with open(os.path.join(out, "o", "index.html")) as fh:
+            ops = fh.read().split('id="opacity"')[1].split("</section>")[0]
+        shutil.rmtree(out)
+        self.assertNotIn("<b>0.68</b>", ops)  # only used in the excepted file
+        self.assertIn("<b>0.7</b>", ops)
+
     def test_symbols_are_listed_in_an_icon_library(self):
         self.assertIn("chevron.right", {r["value"] for r in self.inv["symbols"]})
         self.assertIn('id="icons"', self.html)
