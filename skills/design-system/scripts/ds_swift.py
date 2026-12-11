@@ -491,7 +491,7 @@ def cmd_extract(args):
         texts.append((rel, text))
         before = {k: len(v) for k, v in inv.items()}
         # Scan with semantic tokens swapped for their values, so Metrics.space16 still counts as 16
-        # and AppColor.textSecondary as offWhite at 0.7. Usage counts below use the original text.
+        # and Palette.textSecondary as ink at 0.7. Usage counts below use the original text.
         scan_file(p, rel, resolve_aliases(text, aliases), inv)
         if hidden_views:
             drop = []
