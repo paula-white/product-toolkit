@@ -348,7 +348,8 @@ def scan_file(path, rel, text, inv):
         add("radii", ln, float(m.group(1)), snip(ln))
 
     # Shadows.
-    for m in re.finditer(r"\.shadow\(", text):
+    # .shadow( as a modifier, or shadow( inside a helper that wraps it (a named elevation).
+    for m in re.finditer(r"(?:\.|(?<![\w.]))shadow\((?=\s*color\s*:)", text):
         inner = balanced(text, m.end() - 1)
         if inner is None:
             continue
@@ -356,7 +357,8 @@ def scan_file(path, rel, text, inv):
         get = lambda k: (lambda mm: safe_arith(mm.group(1)) if mm else None)(re.search(k + r":\s*([^,)]+)", inner))
         cm = re.search(r"color:\s*([^,]+)", inner)
         val = " ".join(f"{k}{fmt(v)}" for k, v in (("r", get("radius")), ("x", get("x")), ("y", get("y"))) if v is not None)
-        add("shadows", ln, val, snip(ln), color=" ".join(cm.group(1).split()) if cm else None)
+        fn = re.findall(r"\bfunc\s+(\w+)", text[max(0, m.start() - 300):m.start()])
+        add("shadows", ln, val, snip(ln), color=" ".join(cm.group(1).split()) if cm else None, name=fn[-1] if fn else None)
 
     # Opacity.
     for m in re.finditer(r"\.opacity\(\s*(" + NUM + r")\s*\)", text):
@@ -1034,7 +1036,7 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     for r in sh:
         g = dict(re.findall(r"([rxy])(" + NUM + r")", r["value"]))
         css = f"{g.get('x', 0)}px {g.get('y', 0)}px {float(g.get('r', 0)) * 2}px {css_color(r.get('color'))}"
-        cards.append(f'<div class="el"><div style="box-shadow:{css}"></div><code>{e(r["value"])}</code><span>{e(r.get("color") or "")}</span><span class="dim">{e(file_of(r))}</span></div>')
+        cards.append(f'<div class="el"><div style="box-shadow:{css}"></div>{f'<b class="eln">{e(r["name"])}</b>' if r.get("name") else ""}<code>{e(r["value"])}</code><span>{e(r.get("color") or "")}</span><span class="dim">{e(file_of(r))}</span></div>')
     distinct = len({(r["value"], r.get("color")) for r in sh})
     sec.append(("elevation", "Elevation", (f"{len(sh)} shadows.", "No two the same." if distinct == len(sh) and sh else f"{distinct} distinct."),
                 f'<div class="plate">{"".join(cards)}</div>'))
@@ -1129,7 +1131,7 @@ h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color
 .rad b{{font:400 24px/1 var(--d)}}.rad span{{font-size:12px;color:var(--soft)}}
 /* elevation */
 .plate{{background:var(--light);color:var(--dark);border-radius:32px;padding:44px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:36px 28px}}
-.plate code,.plate .dim{{color:color-mix(in srgb,var(--dark) 60%,transparent)}}.el{{display:flex;flex-direction:column;gap:3px;font-size:12px}}.el div{{height:120px;background:#fff;border-radius:22px;margin-bottom:16px}}
+.plate code,.plate .dim{{color:color-mix(in srgb,var(--dark) 60%,transparent)}}.el{{display:flex;flex-direction:column;gap:3px;font-size:12px}}.el .eln{{font:400 22px/1 var(--d);text-transform:uppercase;margin-bottom:4px}}.el div{{height:120px;background:#fff;border-radius:22px;margin-bottom:16px}}
 /* opacity */
 .ops{{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:16px}}.op{{display:flex;flex-direction:column;align-items:flex-start;gap:3px}}
 .op div{{width:100%;height:76px;border-radius:18px;border:1px solid var(--line);overflow:hidden}}.op i{{display:block;height:100%;background:var(--acc)}}.op b{{font:400 20px/1 var(--d);margin-top:6px}}.op span{{font-size:12px;color:var(--soft)}}
