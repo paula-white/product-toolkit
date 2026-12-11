@@ -4,8 +4,6 @@
 
 Most design system tools assume you start with a system. This skill is for products that already exist: built fast, often with AI, with colours, type sizes and spacing typed straight into the code. It reads the code, shows you the system that's already in there (and where it has drifted), helps you decide what the real system is, and then keeps new code in line with it.
 
-![The generated docs page for a sample app](examples/hero.png)
-
 ## What it does
 
 1. **Extract.** Reads the codebase and inventories every colour, type size, spacing value, corner radius, shadow, opacity and animation, with the file and line for each. It finds the tokens you already have and measures how much they're actually used. Read-only.
@@ -15,7 +13,7 @@ Most design system tools assume you start with a system. This skill is for produ
 
 The extract step also generates a docs page that wears your product's brand. It takes its colours from your tokens and its fonts from your font files. Hover the motion rows to play your animations.
 
-![Overview and health check](examples/overview.png)
+![The generated docs page for a sample app: overview and health check](examples/overview.png)
 
 ## What it catches
 

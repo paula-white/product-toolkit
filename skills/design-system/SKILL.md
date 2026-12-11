@@ -17,7 +17,7 @@ Run them in order. Never skip ahead to refactoring. `<skill dir>` is the folder 
 python3 <skill dir>/scripts/ds_swift.py extract <repo> --out <scratch dir>
 ```
 
-Writes `inventory.md` (read this), `inventory.json` (every occurrence, with file:line) and `index.html`: a docs page styled in the product's own colours and fonts, taken from its tokens. Pass `--brand brand.json` (`name`, `wordmark` lines, `mark`, `ticker`, `specimen`) to set the wordmark and copy. Preview with `python3 -m http.server` in the out folder. Tests and build folders are skipped; add `--exclude 'glob'` for anything else.
+Writes `inventory.md` (read this), `inventory.json` (every occurrence, with file:line) and `index.html`: a docs page styled in the product's own colours and fonts, taken from its tokens. Pass `--brand brand.json` (`name`, `wordmark` lines, `mark`, `specimen`) to set the wordmark and copy. Preview with `python3 -m http.server` in the out folder. Tests and build folders are skipped; add `--exclude 'glob'` for anything else.
 
 Then read `references/judgement.md` and write the user a short summary, not the raw inventory:
 - What already exists and how well it's adopted (tokens, shared components).

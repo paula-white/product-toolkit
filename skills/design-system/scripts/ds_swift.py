@@ -743,8 +743,6 @@ def render_html(data, root, out, usage, used_in, brand=None):
     word = brand.get("wordmark") or [w.upper() for w in project.split()][:2] or [project.upper()]
     mark = brand.get("mark", "")
     lockup = "".join(f'<span>{e(w)}{f"<sup>{e(mark)}</sup>" if i == len(word) - 1 and mark else ""}</span>' for i, w in enumerate(word))
-    ticker = brand.get("ticker") or "DESIGN SYSTEM * READ FROM THE CODE"
-    tick = "".join(f"<span>{e(ticker)} * </span>" for _ in range(8))
     nav = "".join(f'<a href="#{k}" data-k="{k}"><em>{i:02d}</em>{e(t)}</a>' for i, (k, t, _, _) in enumerate(sec, 1))
     body = "".join(
         f'<section id="{k}"><header><em class="num">{i:02d}</em><h2>{e(t)}</h2><p class="kicker">{e(a)}<br><span>{e(b)}</span></p></header>{c}</section>'
@@ -757,21 +755,8 @@ def render_html(data, root, out, usage, used_in, brand=None):
 *{{box-sizing:border-box}}html{{scroll-behavior:smooth;scroll-padding-top:24px}}
 body{{margin:0;background:var(--dark);color:var(--light);font:15px/1.55 -apple-system,'SF Pro Text',system-ui,sans-serif;-webkit-font-smoothing:antialiased}}
 code{{font:12px/1.4 ui-monospace,'SF Mono',Menlo,monospace;color:var(--soft)}}.dim{{color:var(--soft)}}
-/* hero */
-.hero{{position:relative;height:92vh;min-height:620px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}}
-.glow{{position:absolute;inset:-10%;filter:url(#goo)}}.glow i{{position:absolute;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--glow),var(--acc) 38%,var(--acc2) 75%);animation:roam var(--t) ease-in-out infinite alternate}}
-.glow i:nth-child(1){{--t:23s;width:34vw;height:34vw;left:4%;top:8%}}.glow i:nth-child(2){{--t:29s;width:26vw;height:26vw;left:58%;top:2%;animation-delay:-8s}}
-.glow i:nth-child(3){{--t:31s;width:22vw;height:22vw;left:30%;top:52%;animation-delay:-14s}}.glow i:nth-child(4){{--t:19s;width:16vw;height:16vw;left:72%;top:56%;animation-delay:-5s}}
-.glow i:nth-child(5){{--t:37s;width:12vw;height:12vw;left:14%;top:66%;animation-delay:-20s}}.glow i:nth-child(6){{--t:27s;width:18vw;height:18vw;left:46%;top:24%;animation-delay:-11s}}
-@keyframes roam{{0%{{transform:translate(0,0) scale(1)}}33%{{transform:translate(9vw,7vh) scale(1.12)}}66%{{transform:translate(-6vw,12vh) scale(.9)}}100%{{transform:translate(5vw,-8vh) scale(1.05)}}}}
-.lockup{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--d);text-transform:uppercase;
-font-size:clamp(72px,15vw,230px);line-height:.84;letter-spacing:-.03em;color:var(--light);text-shadow:0 0 28px color-mix(in srgb,var(--dark) 55%,transparent)}}
-.lockup span{{display:block;position:relative}}.lockup sup{{position:absolute;font-size:.22em;top:.08em;right:-.32em;line-height:1}}
-.lockup small{{display:block;font:italic 400 clamp(22px,2.4vw,34px)/1 var(--ed);text-transform:none;letter-spacing:0;margin-top:1.1em;color:var(--acc);background:var(--dark);padding:.42em 1.1em .5em;border-radius:999px;text-shadow:none}}
-.ticker{{position:relative;white-space:nowrap;overflow:hidden;font:italic 400 clamp(30px,3.4vw,42px)/1 var(--ed);color:var(--acc);padding:18px 0 20px;background:var(--dark);border-top:1px solid var(--line);text-shadow:0 0 10px color-mix(in srgb,var(--dark) 55%,transparent)}}
-.ticker div{{display:inline-block;animation:tick 60s linear infinite}}@keyframes tick{{to{{transform:translateX(-50%)}}}}
 /* layout */
-.wrap{{display:grid;grid-template-columns:250px 1fr;border-top:1px solid var(--line)}}
+.wrap{{display:grid;grid-template-columns:250px 1fr}}
 nav{{position:sticky;top:0;height:100vh;padding:40px 28px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}}
 nav .wm{{font:400 30px/.78 var(--d);text-transform:uppercase;letter-spacing:-.02em;margin-bottom:6px}}nav .wm span{{display:block}}
 nav .sub{{font:italic 20px/1 var(--ed);color:var(--acc);margin-bottom:36px}}
@@ -779,7 +764,7 @@ nav a{{display:flex;align-items:baseline;gap:12px;color:var(--light);text-decora
 nav a em{{font:italic 15px var(--ed);color:var(--soft)}}nav a:hover{{color:var(--acc)}}
 nav a.on{{background:var(--acc);color:var(--dark);outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset:-4px}}nav a.on em{{color:var(--dark)}}
 nav .soon{{margin-top:auto;font:italic 17px var(--ed);color:var(--soft)}}
-main{{padding:24px 72px 140px;min-width:0}}
+main{{padding:0 72px 140px;min-width:0}}section:first-child{{padding-top:72px}}
 section{{padding:96px 0;border-bottom:1px solid var(--line)}}
 header{{display:grid;grid-template-columns:auto 1fr;column-gap:28px;align-items:end;margin-bottom:56px}}
 .num{{font:italic 400 40px/1 var(--ed);color:var(--acc);grid-row:1}}
@@ -827,14 +812,10 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .track{{position:relative;height:22px}}.track:before{{content:"";position:absolute;left:0;right:0;top:10px;border-top:1px dashed var(--line)}}
 .track i{{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);transition:left var(--d) var(--e)}}.mo:hover .track i,.playall .track i{{left:calc(100% - 20px)}}
 footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/.75 var(--d);text-transform:uppercase;letter-spacing:-.02em}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
-@media(prefers-reduced-motion:reduce){{.glow i,.ticker div{{animation:none}}.track i{{transition:none}}}}
+@media(prefers-reduced-motion:reduce){{.track i{{transition:none}}}}
 @media(max-width:1000px){{.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
 main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}}}
 </style></head><body>
-<svg width="0" height="0" style="position:absolute"><filter id="goo"><feGaussianBlur in="SourceGraphic" stdDeviation="22" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -11"/></filter></svg>
-<div class="hero"><div class="glow"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-<div class="lockup">{lockup}<small>Design system</small></div>
-<div class="ticker"><div>{tick}</div></div></div>
 <div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}<div class="soon">Components, coming next.</div></nav>
 <main>{body}<footer><div class="wm">{lockup}</div><p>Generated from the code on {date.today().strftime('%-d %B %Y')}. Nothing here is maintained by hand.</p></footer></main></div>
 <script>
@@ -853,7 +834,7 @@ def main():
     e.add_argument("repo")
     e.add_argument("--out", required=True)
     e.add_argument("--exclude", action="append", default=[], help="glob of repo-relative paths to skip")
-    e.add_argument("--brand", help="optional JSON: name, wordmark (list of lines), mark, ticker, specimen")
+    e.add_argument("--brand", help="optional JSON: name, wordmark (list of lines), mark, specimen")
     a = sub.add_parser("audit")
     a.add_argument("repo")
     a.add_argument("--tokens", required=True)
