@@ -437,7 +437,7 @@ def token_aliases(texts):
         decls = [(m.start(), m.group(1)) for m in re.finditer(r"\b(?:enum|struct|extension|class)\s+([A-Z]\w*)", text)]
         for m in re.finditer(r"static\s+let\s+(\w+)\s*(?::\s*[\w.]+)?\s*=\s*([^\n]+)", text):
             owner = next((n for pos, n in reversed(decls) if pos < m.start()), None)
-            rhs = m.group(2).strip()
+            rhs = m.group(2).split("//")[0].strip().rstrip("}").strip()  # one-line enums end with }
             if not owner:
                 continue
             defined.add(f"{owner}.{m.group(1)}")
