@@ -395,7 +395,8 @@
    "line": 47,
    "value": "r12 x0 y6",
    "code": ".shadow(color: Functional.shadow, radius: 12, x: 0, y: 6)",
-   "color": "Functional.shadow"
+   "color": "Functional.shadow",
+   "name": null
   }
  ],
  "motion": [

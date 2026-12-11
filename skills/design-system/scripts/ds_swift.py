@@ -1036,7 +1036,8 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     for r in sh:
         g = dict(re.findall(r"([rxy])(" + NUM + r")", r["value"]))
         css = f"{g.get('x', 0)}px {g.get('y', 0)}px {float(g.get('r', 0)) * 2}px {css_color(r.get('color'))}"
-        cards.append(f'<div class="el"><div style="box-shadow:{css}"></div>{f'<b class="eln">{e(r["name"])}</b>' if r.get("name") else ""}<code>{e(r["value"])}</code><span>{e(r.get("color") or "")}</span><span class="dim">{e(file_of(r))}</span></div>')
+        label = '<b class="eln">' + e(r["name"]) + "</b>" if r.get("name") else ""
+        cards.append(f'<div class="el"><div style="box-shadow:{css}"></div>{label}<code>{e(r["value"])}</code><span>{e(r.get("color") or "")}</span><span class="dim">{e(file_of(r))}</span></div>')
     distinct = len({(r["value"], r.get("color")) for r in sh})
     sec.append(("elevation", "Elevation", (f"{len(sh)} shadows.", "No two the same." if distinct == len(sh) and sh else f"{distinct} distinct."),
                 f'<div class="plate">{"".join(cards)}</div>'))
