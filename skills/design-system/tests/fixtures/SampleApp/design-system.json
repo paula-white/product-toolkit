@@ -9,5 +9,8 @@
         "*/Motion/*"
       ]
     }
-  }
+  },
+  "functional": [
+    "Functional"
+  ]
 }

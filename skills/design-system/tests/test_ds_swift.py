@@ -41,7 +41,7 @@ class ExtractTests(unittest.TestCase):
         tokens = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "color"}
         self.assertEqual(tokens["Palette.ink"], "#1C1B22")
         self.assertEqual(tokens["Palette.coral"], "#FF6B5B")
-        self.assertEqual(len(tokens), 7)
+        self.assertEqual(len(tokens), 8)
 
     def test_keeps_the_codes_own_token_descriptions(self):
         docs = {d["value"]: d.get("doc") for d in self.inv["token_defs"]}
@@ -73,6 +73,11 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("Written inline", self.html)
         self.assertNotIn("Written inline", html)
 
+    def test_functional_colours_are_named_and_kept_out_of_the_palette(self):
+        self.assertIn("<h3>Functional <em>1</em>", self.html)
+        self.assertIn("The one card shadow.", self.html)
+        self.assertIn("6 colours, plus 1 for effects.", self.html)
+
     def test_resolves_font_family_through_a_constant(self):
         fam = {d["value"]: d["resolved"] for d in self.inv["token_defs"] if d["kind"] == "font-family"}
         self.assertEqual(fam["AppFont.display(size:)"], "Fraunces-Black")
@@ -95,6 +100,7 @@ class ExtractTests(unittest.TestCase):
         sizes = sorted(r["size"] for r in self.inv["fonts"] if r["size"] is not None)
         self.assertEqual(sizes, [13, 13, 15, 17, 17, 17, 17, 34, 40])
         self.assertEqual(self.inv["shadows"][0]["value"], "r12 x0 y6")
+        self.assertEqual(self.inv["shadows"][0]["color"], "Functional.shadow")
         self.assertEqual({m["value"] for m in self.inv["motion"]},
                          {"easeOut 0.3s", "spring(response: 0.4, dampingFraction: 0.8)"})
 

@@ -44,6 +44,6 @@ struct BookCard: View {
         }
         .padding(16)
         .background(.white, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)
+        .shadow(color: Functional.shadow, radius: 12, x: 0, y: 6)
     }
 }

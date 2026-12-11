@@ -13,6 +13,7 @@
 | `Palette.teal` | color | #1FB5A8 | 1 | 1 |
 | `Palette.plum` | color | #6B3FA0 | 0 | 0 |
 | `Palette.glow` | color | #FFD23F | 1 | 1 |
+| `Functional.shadow` | color | Color.black.opacity(0.12) | 1 | 1 |
 | `AppFont.display(size:)` | font-family | Fraunces-Black | 2 | 2 |
 | `AppFont.body(size:)` | font-family |  | 0 | 0 |
 
@@ -41,15 +42,14 @@ Hex values written inline rather than through a token.
 
 ## System colours
 
-3 uses, 3 distinct values.
+2 uses, 2 distinct values.
 
 | Value | Uses | Files |
 |---|---|---|
-| system:.black @0.12 | 1 | 1 |
 | system:.black @0.5 | 1 | 1 |
 | system:.white | 1 | 1 |
 
-**Used once:** system:.black @0.5 at `Screens/HomeView.swift:42`, system:.white at `Screens/HomeView.swift:46`, system:.black @0.12 at `Screens/HomeView.swift:47`
+**Used once:** system:.black @0.5 at `Screens/HomeView.swift:42`, system:.white at `Screens/HomeView.swift:46`
 
 ## Type sizes (all families)
 
@@ -117,9 +117,9 @@ Hex values written inline rather than through a token.
 
 | Value | Uses | Files |
 |---|---|---|
-| r12 x0 y6 · .black.opacity(0.12) | 1 | 1 |
+| r12 x0 y6 · Functional.shadow | 1 | 1 |
 
-**Used once:** r12 x0 y6 · .black.opacity(0.12) at `Screens/HomeView.swift:47`
+**Used once:** r12 x0 y6 · Functional.shadow at `Screens/HomeView.swift:47`
 
 ## Opacity values
 
@@ -132,7 +132,7 @@ Hex values written inline rather than through a token.
 | 0.68 | 1 | 1 |
 | 0.7 | 1 | 1 |
 
-**Used once:** 0.7 at `Screens/HomeView.swift:13`, 0.5 at `Screens/HomeView.swift:42`, 0.12 at `Screens/HomeView.swift:47`, 0.68 at `Screens/SettingsView.swift:16`
+**Used once:** 0.12 at `Design/Palette.swift:21`, 0.7 at `Screens/HomeView.swift:13`, 0.5 at `Screens/HomeView.swift:42`, 0.68 at `Screens/SettingsView.swift:16`
 
 ## Motion
 

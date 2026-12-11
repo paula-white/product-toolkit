@@ -15,6 +15,12 @@ enum Palette {
     static let glow = Color(hex: "FFD23F")
 }
 
+/// Black and white at set strengths.
+enum Functional {
+    /// The one card shadow.
+    static let shadow = Color.black.opacity(0.12)
+}
+
 enum AppFont {
     static let displayName = "Fraunces-Black"
 

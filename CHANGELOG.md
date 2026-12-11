@@ -7,6 +7,8 @@
 - Docs page opens on the sidebar and overview (no header).
 - Shows each token's `///` description from the code.
 - `design-system.json` can name a `primary` colour and `restricted` tokens (allowed paths, label, reason). Restricted colours get their own group, one block per shared rule; the audit flags them anywhere else.
+- `functional` types in `design-system.json` (named black/white strengths for glass, shadows, borders) get their own section, out of the palette.
+- Inline colours in exception folders are left off the page.
 - Audit lists both options when a value is equally close to two steps.
 
 ## 2026-12-11

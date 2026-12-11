@@ -66,6 +66,15 @@
   {
    "file": "Design/Palette.swift",
    "line": 21,
+   "value": "Functional.shadow",
+   "code": "static let shadow = Color.black.opacity(0.12)",
+   "kind": "color",
+   "doc": "The one card shadow.",
+   "resolved": "Color.black.opacity(0.12)"
+  },
+  {
+   "file": "Design/Palette.swift",
+   "line": 27,
    "value": "AppFont.display(size:)",
    "code": "static func display(size: CGFloat) -> Font {",
    "kind": "font-family",
@@ -73,11 +82,37 @@
   },
   {
    "file": "Design/Palette.swift",
-   "line": 25,
+   "line": 31,
    "value": "AppFont.body(size:)",
    "code": "static func body(size: CGFloat) -> Font {",
    "kind": "font-family",
    "resolved": ""
+  }
+ ],
+ "opacity": [
+  {
+   "file": "Design/Palette.swift",
+   "line": 21,
+   "value": 0.12,
+   "code": "static let shadow = Color.black.opacity(0.12)"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 13,
+   "value": 0.7,
+   "code": ".foregroundStyle(Palette.ink.opacity(0.7))"
+  },
+  {
+   "file": "Screens/HomeView.swift",
+   "line": 42,
+   "value": 0.5,
+   "code": ".foregroundStyle(.black.opacity(0.5))"
+  },
+  {
+   "file": "Screens/SettingsView.swift",
+   "line": 16,
+   "value": 0.68,
+   "code": ".foregroundStyle(Palette.ink.opacity(0.68))"
   }
  ],
  "fonts": [
@@ -179,14 +214,6 @@
    "code": ".background(.white, in: RoundedRectangle(cornerRadius: 16))",
    "kind": "system",
    "opacity": null
-  },
-  {
-   "file": "Screens/HomeView.swift",
-   "line": 47,
-   "value": "system:.black",
-   "code": ".shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)",
-   "kind": "system",
-   "opacity": 0.12
   },
   {
    "file": "Screens/SettingsView.swift",
@@ -320,34 +347,8 @@
    "file": "Screens/HomeView.swift",
    "line": 47,
    "value": "r12 x0 y6",
-   "code": ".shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)",
-   "color": ".black.opacity(0.12)"
-  }
- ],
- "opacity": [
-  {
-   "file": "Screens/HomeView.swift",
-   "line": 13,
-   "value": 0.7,
-   "code": ".foregroundStyle(Palette.ink.opacity(0.7))"
-  },
-  {
-   "file": "Screens/HomeView.swift",
-   "line": 42,
-   "value": 0.5,
-   "code": ".foregroundStyle(.black.opacity(0.5))"
-  },
-  {
-   "file": "Screens/HomeView.swift",
-   "line": 47,
-   "value": 0.12,
-   "code": ".shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)"
-  },
-  {
-   "file": "Screens/SettingsView.swift",
-   "line": 16,
-   "value": 0.68,
-   "code": ".foregroundStyle(Palette.ink.opacity(0.68))"
+   "code": ".shadow(color: Functional.shadow, radius: 12, x: 0, y: 6)",
+   "color": "Functional.shadow"
   }
  ],
  "motion": [
@@ -368,6 +369,10 @@
   "AppFont.display": {
    "uses": 2,
    "files": 2
+  },
+  "Functional.shadow": {
+   "uses": 1,
+   "files": 1
   },
   "Palette.coral": {
    "uses": 1,

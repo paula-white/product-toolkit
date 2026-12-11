@@ -677,7 +677,9 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
                 f'<div class="tiles">{tiles}</div><h3>Health check <em>{len(findings)}</em></h3><ul class="findings">{rows or "<li><p>Nothing to report.</p></li>"}</ul>'))
 
     # ---- colour
-    palette = sorted([d for d in color_tokens if d["value"] not in restricted], key=lambda d: d["value"] != primary)
+    functional_types = set((system or {}).get("functional", []))
+    is_functional = lambda d: d["value"].split(".")[0] in functional_types
+    palette = sorted([d for d in color_tokens if d["value"] not in restricted and not is_functional(d)], key=lambda d: d["value"] != primary)
     unused_c = [d for d in palette if usage.get(d["value"], 0) == 0]
 
     def swatch_card(d, extra=""):
@@ -707,13 +709,24 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     # Inline colours in exception folders (art, effects) are deliberate: not shown.
     lit = [r for r in data.get("colors", []) if r["kind"] == "literal" and not any(fnmatch.fnmatch(r["file"], g) for g in excepted)]
     lit_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{r["value"]};opacity:{r.get("opacity") or 1}"></i></div><code>{e(r["value"])}</code><span>{e(file_of(r))}</span></div>' for r in lit)
-    sysc = Counter((r["value"].split(".", 1)[1], r.get("opacity")) for r in data.get("colors", []) if r["kind"] == "system")
+    sysc = Counter((r["value"].split(".", 1)[1], r.get("opacity")) for r in data.get("colors", [])
+                   if r["kind"] == "system" and not any(fnmatch.fnmatch(r["file"], g) for g in excepted))
+
+    def functional_card(d):
+        m = re.search(r"\.(" + SYSTEM_COLORS + r")\b(?:\.opacity\(\s*(" + NUM + r")\s*\))?", str(d["resolved"]))
+        name, a = (m.group(1), float(m.group(2)) if m.group(2) else 1) if m else ("black", 1)
+        doc = (d.get("doc") or "").strip()
+        u = usage.get(d["value"], 0)
+        return (f'<div class="mini fn"><div class="chip check"><i style="background:{NAMED.get(name, "#888")};opacity:{a}"></i></div>'
+                f'<b>{e(d["value"].split(".", 1)[1])}</b><code>.{e(name)}{" @ " + fmt(a) if a != 1 else ""} · ×{u}</code>{f"<span>{e(doc)}</span>" if doc else ""}</div>')
+    func_cards = "".join(functional_card(d) for d in color_tokens if is_functional(d))
     sys_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{NAMED.get(n, "#888")};opacity:{a if a is not None else 1}"></i></div><code>.{e(n)}{" @ " + fmt(a) if a is not None else ""}</code><span>×{c}</span></div>'
                         for (n, a), c in sorted(sysc.items(), key=lambda x: (x[0][0], x[0][1] or 1)))
     sec.append(("colour", "Colour", (f"{len(palette)} colours" + (f", plus {n_effect} for effects." if effect_cards else "."), f"{len(unused_c)} never used." if unused_c else "All of them in use."),
                 f'<div class="swatches">{"".join(cards)}</div>{effects_html}'
                 + (f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose: list those folders under exceptions.</p><div class="minis">{lit_cards}</div>' if lit else "") +
-                f'<h3>System colours <em>{sum(sysc.values())}</em></h3><p class="note">Functional, not part of the palette: black and white for contrast, scrims, shadows and overlays.</p><div class="minis">{sys_cards}</div>'))
+                (f'<h3>Functional <em>{func_cards.count("mini fn")}</em></h3><p class="note">Black and white at set strengths for glass, shadows, borders and scrims. Not part of the palette.</p><div class="minis fns">{func_cards}</div>' if func_cards else "") +
+                (f'<h3>{"Plain black and white" if func_cards else "System colours"} <em>{sum(sysc.values())}</em></h3><p class="note">{"Text and icons, and anything not yet named above." if func_cards else "Functional, not part of the palette: black and white for contrast, scrims, shadows and overlays."}</p><div class="minis">{sys_cards}</div>' if sysc else "")))
 
     # ---- type
     specimen = brand.get("specimen") or "The quick brown fox jumps over the lazy dog"
@@ -843,7 +856,8 @@ h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color
 .effect-sw{{display:grid;grid-template-columns:repeat(var(--n),200px);gap:12px}}.effect-sw .chip{{height:150px}}
 .effect .rule p{{margin:12px 0 0;max-width:560px}}.effect .rule>p:first-of-type{{font:italic 24px/1.25 var(--ed)}}.swatch b{{font:400 26px/1 var(--d);text-transform:uppercase}}.swatch span{{color:var(--soft);font-size:13px}}.swatch .pill{{margin:8px 6px 0 0}}
 .minis{{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px}}.mini{{display:flex;flex-direction:column;gap:2px;font-size:12px}}.mini span{{color:var(--soft)}}
-.mini .chip{{height:72px;border-radius:16px;overflow:hidden;margin-bottom:8px}}.mini .chip i{{display:block;height:100%}}
+.mini .chip{{height:72px;border-radius:16px;overflow:hidden;margin-bottom:8px}}
+.minis.fns{{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:22px 16px}}.mini.fn b{{font:400 18px/1.1 var(--d);text-transform:uppercase;margin-bottom:2px}}.mini.fn span{{font:italic 15px/1.25 var(--ed);color:var(--soft);margin-top:4px}}.mini .chip i{{display:block;height:100%}}
 .check{{background:repeating-conic-gradient(color-mix(in srgb,var(--light) 10%,var(--dark)) 0 25%,var(--dark) 0 50%) 0 0/14px 14px}}
 /* type */
 .cols{{display:flex;align-items:flex-end;gap:6px;height:180px;padding-bottom:26px;margin-bottom:10px}}.col{{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}}
