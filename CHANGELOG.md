@@ -9,6 +9,7 @@
 - `design-system.json` can name a `primary` colour and `restricted` tokens (allowed paths, label, reason). Restricted colours get their own group, one block per shared rule; the audit flags them anywhere else.
 - `functional` types in `design-system.json` (named black/white strengths for glass, shadows, borders) get their own section, out of the palette.
 - Inline colours in exception folders are left off the page.
+- `hidden` in design-system.json leaves switched-off features off the page and out of the audit.
 - Dynamic Type check knows `.custom(_:size:)` and text styles scale and `.system(size:)` does not, and leaves icons out.
 - Audit lists both options when a value is equally close to two steps.
 

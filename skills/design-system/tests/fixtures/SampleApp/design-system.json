@@ -12,5 +12,9 @@
   },
   "functional": [
     "Functional"
-  ]
+  ],
+  "hidden": [
+    "Labs/*"
+  ],
+  "_hidden": "Code for a feature that's switched off: left off the page and out of the audit until it ships."
 }

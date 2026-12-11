@@ -40,5 +40,9 @@
         "*/Motion/*"
       ]
     }
-  }
+  },
+  "hidden": [
+    "*/Experiments/*"
+  ],
+  "_hidden": "Features that ship switched off: left off the page and out of the audit until they're turned on."
 }

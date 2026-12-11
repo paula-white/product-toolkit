@@ -65,7 +65,7 @@ class ExtractTests(unittest.TestCase):
         repo = os.path.join(out, "App")
         shutil.copytree(FIXTURE, repo)
         with open(os.path.join(repo, "design-system.json"), "w") as fh:
-            json.dump({"exceptions": ["Screens/*"]}, fh)
+            json.dump({"exceptions": ["Screens/*"], "hidden": ["Labs/*"]}, fh)
         run("extract", repo, "--out", os.path.join(out, "o"))
         with open(os.path.join(out, "o", "index.html")) as fh:
             html = fh.read()
@@ -77,6 +77,11 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("<h3>Functional <em>1</em>", self.html)
         self.assertIn("The one card shadow.", self.html)
         self.assertIn("6 colours, plus 1 for effects.", self.html)
+
+    def test_hidden_paths_are_left_out(self):
+        files = {r["file"] for k in ("fonts", "colors") for r in self.inv[k]}
+        self.assertFalse(any(f.startswith("Labs/") for f in files))
+        self.assertNotIn("123456", self.html)
 
     def test_dynamic_type_and_icons(self):
         fonts = self.inv["fonts"]

@@ -376,6 +376,11 @@ def cmd_extract(args):
     root = os.path.abspath(args.repo)
     inv = defaultdict(list)
     texts = []
+    sp = args.system or os.path.join(root, "design-system.json")
+    if os.path.exists(sp):
+        with open(sp) as fh:
+            # Code that ships but never shows (a feature switched off) stays out of the system.
+            args.exclude = list(args.exclude) + json.load(fh).get("hidden", [])
     for p in sorted(swift_files(root)):
         rel = os.path.relpath(p, root)
         if any(fnmatch.fnmatch(rel, g) for g in args.exclude):
@@ -521,7 +526,7 @@ def cmd_audit(args):
 
     findings = []
     for f, ln, t in added:
-        if any(fnmatch.fnmatch(f, p) for p in ("*Tests/*", "*UITests/*")):
+        if any(fnmatch.fnmatch(f, p) for p in ("*Tests/*", "*UITests/*", *ds.get("hidden", []))):
             continue
         code = strip_comments(t)
         if re.search(r"static\s+(let|var)\s+\w+", code):

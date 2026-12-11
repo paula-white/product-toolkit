@@ -35,7 +35,7 @@ Turn the inventory into a proposed system: colours (primitive and semantic names
 Derive scales from what the product already uses most. Don't impose a textbook 4/8pt grid or a stock type ramp. Present each decision as a choice with the evidence ("17 ×16 and 18 ×15 are both doing body text: keep one?"). Wait for answers.
 
 Once agreed, write two files into the project (only with the user's go-ahead):
-- `design-system.json`: machine-readable, used by the audit and the docs page. Start from `templates/design-system.json`. Besides scales and exceptions it can name a `primary` colour and `restricted` tokens: colours kept for one job (like an effect), with `label`, `why` and the `only` paths where they're allowed, and `functional` type names whose colours (black and white at set strengths, say) are shown apart from the palette.
+- `design-system.json`: machine-readable, used by the audit and the docs page. Start from `templates/design-system.json`. Besides scales and exceptions it can name a `primary` colour and `restricted` tokens: colours kept for one job (like an effect), with `label`, `why` and the `only` paths where they're allowed, and `functional` type names whose colours (black and white at set strengths, say) are shown apart from the palette. `hidden` lists paths for features that ship switched off: they're left off the page and out of the audit until they're turned on.
 - `DESIGN-SYSTEM.md`: the human version: each token, what it's for, when to break the rules. Start from `templates/DESIGN-SYSTEM.md`.
 
 ### 3. Audit (ongoing)
