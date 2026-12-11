@@ -689,22 +689,26 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
                 f'<code>{e(hv)}</code><span>{u} uses · {fc} files</span>{f"<p class=doc>{e(doc)}</p>" if doc else ""}<div>{tags}</div></div></div>')
     cards = [swatch_card(d, pill("primary", "drift") if d["value"] == primary else "") for d in palette]
     effect_cards = []
+    groups = {}  # tokens that share a rule are one palette
     for d in color_tokens:
         rule = restricted.get(d["value"])
         if rule:
-            bad = misused(d["value"], used_in.get(d["value"], ()), rule)
-            where = ", ".join(rule.get("only", [])) or "nowhere"
-            effect_cards.append(f'<div class="effect">{swatch_card(d, pill("off limits", "warn") if bad else "")}<div class="rule">'
-                                f'<span class="pill drift">{e(rule.get("label", "Restricted"))}</span><p>{e(rule.get("why", ""))}</p>'
-                                f'<p class="dim">Allowed in <code>{e(where)}</code>. The audit flags any other use.</p></div></div>')
-    effects_html = (f'<h3>Effect only <em>{len(effect_cards)}</em></h3><p class="note">Part of the brand, not the palette. '
+            groups.setdefault((rule.get("label", "Restricted"), rule.get("why", ""), tuple(rule.get("only", []))), []).append(d)
+    for (label, why, only), toks in groups.items():
+        rule = restricted[toks[0]["value"]]
+        swatches = "".join(swatch_card(d, pill("off limits", "warn") if misused(d["value"], used_in.get(d["value"], ()), rule) else "") for d in toks)
+        effect_cards.append(f'<div class="effect"><div class="effect-sw" style="--n:{len(toks)}">{swatches}</div><div class="rule">'
+                            f'<span class="pill drift">{e(label)}</span><p>{e(why)}</p>'
+                            f'<p class="dim">Allowed in <code>{e(", ".join(only) or "nowhere")}</code>. The audit flags any other use.</p></div></div>')
+    n_effect = sum(len(t) for t in groups.values())
+    effects_html = (f'<h3>Effect only <em>{n_effect}</em></h3><p class="note">Part of the brand, not the palette. '
                     f'Never for text, tags, buttons or backgrounds.</p><div class="effects">{"".join(effect_cards)}</div>') if effect_cards else ""
     lit = [r for r in data.get("colors", []) if r["kind"] == "literal"]
     lit_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{r["value"]};opacity:{r.get("opacity") or 1}"></i></div><code>{e(r["value"])}</code><span>{e(file_of(r))}</span></div>' for r in lit)
     sysc = Counter((r["value"].split(".", 1)[1], r.get("opacity")) for r in data.get("colors", []) if r["kind"] == "system")
     sys_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{NAMED.get(n, "#888")};opacity:{a if a is not None else 1}"></i></div><code>.{e(n)}{" @ " + fmt(a) if a is not None else ""}</code><span>×{c}</span></div>'
                         for (n, a), c in sorted(sysc.items(), key=lambda x: (x[0][0], x[0][1] or 1)))
-    sec.append(("colour", "Colour", (f"{len(palette)} colours" + (f", plus {len(effect_cards)} for effects." if effect_cards else "."), f"{len(unused_c)} never used." if unused_c else "All of them in use."),
+    sec.append(("colour", "Colour", (f"{len(palette)} colours" + (f", plus {n_effect} for effects." if effect_cards else "."), f"{len(unused_c)} never used." if unused_c else "All of them in use."),
                 f'<div class="swatches">{"".join(cards)}</div>{effects_html}'
                 f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose.</p><div class="minis">{lit_cards}</div>'
                 f'<h3>System colours <em>{sum(sysc.values())}</em></h3><p class="note">Functional, not part of the palette: black and white for contrast, scrims, shadows and overlays.</p><div class="minis">{sys_cards}</div>'))
@@ -833,7 +837,8 @@ h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color
 .swatches{{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}}
 .swatch{{background:var(--card);border-radius:24px;overflow:hidden}}.swatch .chip{{height:200px;box-shadow:inset 0 0 0 1px var(--line);border-radius:24px 24px 0 0}}
 .swatch .meta{{padding:16px 18px 18px;display:flex;flex-direction:column;gap:3px}}.swatch .doc{{margin:8px 0 0;font:italic 17px/1.25 var(--ed);color:var(--light)}}
-.effects{{display:flex;flex-direction:column;gap:16px}}.effect{{display:grid;grid-template-columns:240px 1fr;gap:28px;align-items:center;border:1px dashed var(--line);border-radius:28px;padding:16px}}
+.effects{{display:flex;flex-direction:column;gap:16px}}.effect{{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center;border:1px dashed var(--line);border-radius:28px;padding:16px}}
+.effect-sw{{display:grid;grid-template-columns:repeat(var(--n),200px);gap:12px}}.effect-sw .chip{{height:150px}}
 .effect .rule p{{margin:12px 0 0;max-width:560px}}.effect .rule>p:first-of-type{{font:italic 24px/1.25 var(--ed)}}.swatch b{{font:400 26px/1 var(--d);text-transform:uppercase}}.swatch span{{color:var(--soft);font-size:13px}}.swatch .pill{{margin:8px 6px 0 0}}
 .minis{{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px}}.mini{{display:flex;flex-direction:column;gap:2px;font-size:12px}}.mini span{{color:var(--soft)}}
 .mini .chip{{height:72px;border-radius:16px;overflow:hidden;margin-bottom:8px}}.mini .chip i{{display:block;height:100%}}
@@ -865,7 +870,7 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .track i{{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);transition:left var(--d) var(--e)}}.mo:hover .track i,.playall .track i{{left:calc(100% - 20px)}}
 footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/.75 var(--d);text-transform:uppercase;letter-spacing:-.02em}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
 @media(prefers-reduced-motion:reduce){{.track i{{transition:none}}}}
-@media(max-width:1000px){{.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
+@media(max-width:1000px){{.effect{{grid-template-columns:1fr}}.effect-sw{{grid-template-columns:repeat(2,1fr)}}.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
 main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}}}
 </style></head><body>
 <div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}<div class="soon">Components, coming next.</div></nav>
