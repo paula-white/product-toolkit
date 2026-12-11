@@ -32,6 +32,10 @@ Spot-check at least three findings by opening the code before reporting them. Th
 
 Turn the inventory into a proposed system: colours (primitive and semantic names), type scale, spacing scale, radii, shadows, opacity steps, motion presets, plus **exceptions**: files or patterns that are deliberately outside the system (expressive or brand moments, generated art, animation physics).
 
+Read `references/best-practices.md` first: benchmarks from Apple's HIG, Material 3 and WCAG (about 6–10 type sizes, a 4pt grid with 8pt rhythm, 3–5 radii, 4–6 opacity steps, 2–4 icon sizes, contrast and touch-target minimums). Say where the proposal follows them and where it departs on purpose.
+
+After any change to the system, re-run extract so the page stays current.
+
 Derive scales from what the product already uses most. Don't impose a textbook 4/8pt grid or a stock type ramp. Present each decision as a choice with the evidence ("17 ×16 and 18 ×15 are both doing body text: keep one?"). Wait for answers.
 
 Once agreed, write two files into the project (only with the user's go-ahead):

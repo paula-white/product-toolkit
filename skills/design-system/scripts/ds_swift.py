@@ -797,6 +797,18 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     drift_for(data.get("radii", []), 2, "radius")
     drift_for(data.get("opacity", []), 0.03, "opacity")
 
+    # Benchmarks (references/best-practices.md): a 4pt grid, and a type scale of about ten sizes or fewer.
+    spv = [r["value"] for r in data.get("spacing", []) if isinstance(r["value"], float) and r["value"] > 0]
+    if spv:
+        on4 = sum(1 for v in spv if v % 4 == 0) / len(spv)
+        if on4 < 0.9:
+            off = Counter(v for v in spv if v % 4)
+            findings.append(("Grid", f"{on4:.0%} of spacing sits on a 4pt grid; most systems aim for 90% or more. Off the grid: "
+                             + ", ".join(f"{fmt(v)} ×{c}" for v, c in sorted(off.items())) + ".", "ask"))
+    text_sizes = {r["size"] for r in fonts if isinstance(r["size"], float) and not r.get("icon") and not r.get("emoji")}
+    if len(text_sizes) > 10:
+        findings.append(("Type scale", f"{len(text_sizes)} text sizes; most systems use about 6–10.", "ask"))
+
     sec = []  # (id, title, kicker, html)
 
     # ---- overview
