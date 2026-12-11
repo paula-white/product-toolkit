@@ -435,7 +435,12 @@ def cmd_extract(args):
     if os.path.exists(sp):
         with open(sp) as fh:
             # Code that ships but never shows (a feature switched off) stays out of the system.
-            args.exclude = list(args.exclude) + json.load(fh).get("hidden", [])
+            hidden = json.load(fh).get("hidden", [])
+        # "view:Name" hides one view (a testing badge inside a real screen); anything else is a path glob.
+        hidden_views = {h[5:] for h in hidden if h.startswith("view:")}
+        args.exclude = list(args.exclude) + [h for h in hidden if not h.startswith("view:")]
+    else:
+        hidden_views = set()
     for p in sorted(swift_files(root)):
         rel = os.path.relpath(p, root)
         if any(fnmatch.fnmatch(rel, g) for g in args.exclude):
@@ -443,7 +448,20 @@ def cmd_extract(args):
         with open(p, encoding="utf-8", errors="replace") as fh:
             text = strip_comments(fh.read())
         texts.append((rel, text))
+        before = {k: len(v) for k, v in inv.items()}
         scan_file(p, rel, text, inv)
+        if hidden_views:
+            drop = []
+            for vm in re.finditer(r"\b(?:struct|enum|class|extension)\s+(\w+)[^{]*\{", text):
+                if vm.group(1) in hidden_views:
+                    depth, i = 1, vm.end()
+                    while depth and i < len(text):
+                        depth += {"{": 1, "}": -1}.get(text[i], 0)
+                        i += 1
+                    drop.append((line_of(text, vm.start()), line_of(text, i)))
+            for k in list(inv):
+                start = before.get(k, 0)
+                inv[k][start:] = [r for r in inv[k][start:] if not any(a <= r["line"] <= b for a, b in drop)]
 
     usage, used_in = token_usage(texts, inv["token_defs"])
     os.makedirs(args.out, exist_ok=True)

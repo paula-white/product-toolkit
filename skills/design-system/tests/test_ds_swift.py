@@ -65,13 +65,14 @@ class ExtractTests(unittest.TestCase):
         repo = os.path.join(out, "App")
         shutil.copytree(FIXTURE, repo)
         with open(os.path.join(repo, "design-system.json"), "w") as fh:
-            json.dump({"exceptions": ["Screens/*"], "hidden": ["Labs/*"]}, fh)
+            json.dump({"exceptions": ["Screens/*"], "hidden": ["Labs/*", "view:StreakGlow"]}, fh)
         run("extract", repo, "--out", os.path.join(out, "o"))
         with open(os.path.join(out, "o", "index.html")) as fh:
             html = fh.read()
         shutil.rmtree(out)
         self.assertIn("Written inline", self.html)
         self.assertNotIn("Written inline", html)
+        self.assertNotIn("StreakGlow", html.split('id="icons"')[0].split('id="type"')[1] if 'id="type"' in html else "")
 
     def test_functional_colours_are_named_and_kept_out_of_the_palette(self):
         self.assertIn("<h3>Functional <em>1</em>", self.html)

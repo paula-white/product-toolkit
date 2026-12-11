@@ -9,6 +9,7 @@
 - `design-system.json` can name a `primary` colour and `restricted` tokens (allowed paths, label, reason). Restricted colours get their own group, one block per shared rule; the audit flags them anywhere else.
 - `functional` types in `design-system.json` (named black/white strengths for glass, shadows, borders) get their own section, out of the palette.
 - Inline colours in exception folders are left off the page.
+- `hidden` accepts `view:Name` to leave out one view inside a file.
 - references/best-practices.md: benchmarks for type, spacing, shape, colour, opacity, icons, touch targets, elevation and motion. Health check flags spacing off a 4pt grid and more than ten text sizes.
 - Icons section: every SF Symbol in the code, drawn from the real set on macOS, with uses, places and the agreed icon sizes.
 - Typography shows each style's real text and the view it's in; icons and emoji get their own groups; one block per typeface.
