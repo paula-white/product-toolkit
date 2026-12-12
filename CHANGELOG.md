@@ -10,7 +10,7 @@
 - `functional` types in `design-system.json` (named black/white strengths for glass, shadows, borders) get their own section, out of the palette.
 - Inline colours in exception folders are left off the page.
 - Components: reusable views, button styles and modifiers, with inputs, variants, tokens, what they're built from and where they're used; grouped into families from design-system.json.
-- Menu split into Design (foundations) and Components (one link per family). Components show as same-shape tiles; clicking one opens a panel with every example (`Name--what-it-shows.png`), properties, variants, tokens and where it's used.
+- Design and Components are two views with a switch in the menu; the Components menu lists every component under its family. Components show as same-shape tiles; clicking one opens its own page with every example (`Name--what-it-shows.png`), properties, variants, tokens and where it's used.
 - Semantic tokens that point at values or other tokens (Spacing.space16, Palette.textSecondary) are resolved, so the page still counts them.
 - Naming section in best-practices.md (primitive vs semantic tokens, role names, on- pairs, scale patterns, word order, casing); Propose suggests names.
 - Shadows wrapped in a helper (a named elevation) are found and labelled with the helper's name.

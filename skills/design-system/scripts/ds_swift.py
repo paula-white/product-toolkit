@@ -1201,7 +1201,7 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
                 f'<button class="cta" onclick="document.body.classList.toggle(\'playall\')">Play all <i>→</i></button><div class="mos">{"".join(rows)}</div>'))
 
     # ---- components
-    comp_nav = []
+    comp_nav, comp_pages = [], ""
     comps = [c for c in data.get("components", []) if not c["screen"]]
     if comps:
         cfg = (system or {}).get("components", {})
@@ -1273,7 +1273,7 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
                 continue
             shown += len(members)
             fid = "f-" + re.sub(r"[^a-z0-9]+", "-", fam.lower()).strip("-")
-            comp_nav.append((fid, fam))
+            comp_nav.append((fid, fam, [c["name"] for c in members]))
             details += [detail(c) for c in members]
             note = f'<p class="note">{e(v["note"])}</p>' if v.get("note") else ""
             if v.get("collapsed"):
@@ -1284,26 +1284,36 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
             html_c += f'<div class="fam" id="{fid}"><h3>{e(fam)} <em>{len(members)}</em></h3>{note}{inner}</div>'
         screens = sorted({c["name"] for c in data.get("components", []) if c["screen"]})
         html_c += f'<h3>Screens <em>{len(screens)}</em></h3><p class="note">Built from the components above: {e(", ".join(screens))}.</p>'
-        html_c += ('<div class="sheet" id="sheet" hidden><div class="scrim" data-close></div><div class="panel" role="dialog" aria-modal="true">'
-                   '<button class="x" data-close aria-label="Close">×</button>' + "".join(details) + '</div></div>')
+        # Each component's own page: opens in place of the grid, like a library's component page.
+        comp_pages = ('<div class="sheet" id="sheet" hidden><div class="panel">'
+                      '<a class="back" href="#components" data-close>← All components</a>' + "".join(details) + '</div></div>')
         sec.append(("components", "Components", (f"{shown} components.", "Tap one for its examples and what it takes."), html_c))
 
     # ---- page
     word = brand.get("wordmark") or [w.upper() for w in project.split()][:2] or [project.upper()]
     mark = brand.get("mark", "")
     lockup = "".join(f'<span>{e(w)}{f"<sup>{e(mark)}</sup>" if i == len(word) - 1 and mark else ""}</span>' for i, w in enumerate(word))
-    # Menu in two parts, like a library: the design (foundations) and the components built from it.
-    num = {k: i for i, (k, *_) in enumerate(sec, 1)}
-    navlink = lambda k, t: f'<a href="#{k}" data-k="{k}"><em>{num[k]:02d}</em>{e(t)}</a>'
-    design = [(k, t) for k, t, *_ in sec if k not in ("overview", "components")]
-    nav = "".join(navlink(k, t) for k, t, *_ in sec if k == "overview")
-    nav += '<div class="ng">Design</div>' + "".join(navlink(k, t) for k, t in design)
-    if "components" in num:
-        nav += ('<div class="ng">Components</div>' + navlink("components", "All")
-                + "".join(f'<a class="fl" href="#{k}" data-k="{k}">{e(t)}</a>' for k, t in comp_nav))
-    body = "".join(
-        f'<section id="{k}"><header><em class="num">{i:02d}</em><h2>{e(t)}</h2><p class="kicker">{e(a)}<br><span>{e(b)}</span></p></header>{c}</section>'
-        for i, (k, t, (a, b), c) in enumerate(sec, 1))
+    # Two views, like a component library: Design (the foundations) and Components
+    # (everything built from them). A switch at the top of the menu changes view; the
+    # menu below it lists only that view's pages.
+    has_c = any(k == "components" for k, *_ in sec)
+    dsec = [x for x in sec if x[0] != "components"]
+    num = {k: i for i, (k, *_) in enumerate(dsec, 1)}
+    nav_d = "".join(f'<a href="#{k}" data-k="{k}"><em>{num[k]:02d}</em>{e(t)}</a>' for k, t, *_ in dsec)
+    nav_c = '<a href="#components" data-k="components">Overview</a>' + "".join(
+        f'<div class="ng"><a href="#{k}" data-k="{k}">{e(t)}</a></div>'
+        + "".join(f'<a class="fl" href="#c-{e(n)}" data-c="{e(n)}">{e(n)}</a>' for n in names)
+        for k, t, names in comp_nav)
+    switch = ('<div class="seg"><a href="#overview" data-view="design">Design</a>'
+              '<a href="#components" data-view="components">Components</a></div>') if has_c else ""
+    nav = switch + f'<div class="nv" data-view="design">{nav_d}</div>' + (f'<div class="nv" data-view="components" hidden>{nav_c}</div>' if has_c else "")
+    head = lambda k, t, a_, b_, n: (f'<header>{f"""<em class="num">{n:02d}</em>""" if n else ""}<h2>{e(t)}</h2>'
+                                   f'<p class="kicker">{e(a_)}<br><span>{e(b_)}</span></p></header>')
+    body = '<div class="view" data-view="design">' + "".join(
+        f'<section id="{k}">{head(k, t, a_, b_, num[k])}{c}</section>' for k, t, (a_, b_), c in dsec) + '</div>'
+    if has_c:
+        body += '<div class="view" data-view="components" hidden>' + "".join(
+            f'<section id="{k}">{head(k, t, a_, b_, 0)}{c}</section>' for k, t, (a_, b_), c in sec if k == "components") + comp_pages + '</div>'
     page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(project)} · Design system</title><style>{css_faces}
 :root{{--dark:{T['dark']};--light:{T['light']};--acc:{T['accent']};--acc2:{T['accent2']};--glow:{T['glow']};
@@ -1321,8 +1331,11 @@ nav a{{display:flex;align-items:baseline;gap:12px;color:var(--light);text-decora
 nav a em{{font:italic 15px var(--ed);color:var(--soft)}}nav a:hover{{color:var(--acc)}}
 nav a.on{{background:var(--acc);color:var(--dark);outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset:-4px}}nav a.on em{{color:var(--dark)}}
 nav .soon{{margin-top:auto;font:italic 17px var(--ed);color:var(--soft)}}
-nav{{overflow-y:auto}}nav .ng{{font:600 11px/1 system-ui;letter-spacing:.14em;text-transform:uppercase;color:var(--soft);margin:22px 16px 6px}}
-nav a.fl{{font-size:15px;padding:7px 16px 7px 44px}}
+nav{{overflow-y:auto}}.nv{{display:flex;flex-direction:column;gap:4px}}.nv[hidden],.view[hidden]{{display:none}}
+.seg{{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px;margin-bottom:24px}}
+.seg a{{flex:1;justify-content:center;font-size:16px;padding:9px 10px}}.seg a.on{{outline:none}}
+nav .ng{{margin:18px 0 2px}}nav .ng a{{font:600 11px/1 system-ui;letter-spacing:.14em;color:var(--soft);padding:6px 16px}}nav .ng a.on{{background:none;color:var(--acc);outline:none}}
+nav a.fl{{font:400 15px/1.1 -apple-system,system-ui,sans-serif;text-transform:none;letter-spacing:0;padding:6px 16px 6px 28px;color:var(--soft)}}nav a.fl:hover{{color:var(--acc)}}
 main{{padding:0 72px 140px;min-width:0}}section:first-child{{padding-top:72px}}
 section{{padding:96px 0;border-bottom:1px solid var(--line)}}
 header{{display:grid;grid-template-columns:auto 1fr;column-gap:28px;align-items:end;margin-bottom:56px}}
@@ -1387,9 +1400,9 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .ctn{{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}}.ctn b{{font:400 19px/1 var(--d)}}.ctn>span:not(.pill){{font:italic 15px var(--ed);color:var(--soft)}}
 .clist{{list-style:none;margin:0;padding:0}}.clist a{{display:grid;grid-template-columns:240px 1fr 50px;gap:18px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline;color:inherit;text-decoration:none}}
 .clist b{{font:400 17px/1 var(--d)}}.clist span{{font:italic 16px/1.3 var(--ed);color:var(--soft)}}.clist a:hover b{{color:var(--acc)}}
-.sheet{{position:fixed;inset:0;z-index:10;display:flex;justify-content:flex-end}}.sheet[hidden]{{display:none}}.scrim{{position:absolute;inset:0;background:rgba(0,0,0,.55)}}
-.panel{{position:relative;width:min(980px,94vw);height:100%;overflow-y:auto;background:var(--dark);border-left:1px solid var(--line);padding:56px 56px 80px}}
-.x{{position:sticky;top:0;float:right;margin:-32px -32px 0 0;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--dark);color:var(--light);font:300 26px/1 system-ui;cursor:pointer}}.x:hover{{border-color:var(--acc);color:var(--acc)}}
+.sheet[hidden]{{display:none}}.panel{{padding:64px 0 40px;max-width:1040px}}
+.back{{display:inline-block;margin-bottom:40px;color:var(--soft);text-decoration:none;font:italic 18px var(--ed)}}.back:hover{{color:var(--acc)}}
+nav a.fl.on{{background:none;outline:none;color:var(--acc)}}
 .cd h3{{margin:6px 0 14px;font:400 clamp(44px,6vw,76px)/.9 var(--d);text-transform:none;letter-spacing:-.01em}}.cdk{{margin:0;font:italic 18px var(--ed);color:var(--acc)}}
 .cdpills{{display:flex;gap:8px;margin-bottom:16px}}.cd .cdoc{{font:italic 22px/1.3 var(--ed);max-width:640px;margin:0 0 28px}}
 .cdhero{{border-radius:28px;border:1px solid var(--line);display:grid;place-items:center;padding:28px;min-height:260px}}.cdhero img,.cdpic img{{max-width:100%;height:auto;display:block}}
@@ -1400,28 +1413,36 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .cdt{{border-collapse:collapse;width:100%;font-size:13px}}.cdt th{{text-align:left;font-weight:600;color:var(--soft);font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:0 12px 8px 0}}.cdt td{{padding:9px 12px 9px 0;border-top:1px solid var(--line);vertical-align:top}}.cdt code{{color:var(--acc)}}
 .cv{{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}}.cv b{{font-weight:600;margin-right:4px}}.cv i,.ctk i{{font-style:normal;border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11.5px}}
 .cv i{{border-color:var(--acc);color:var(--acc)}}.ctk{{display:flex;flex-wrap:wrap;gap:5px}}.ctk i{{color:var(--soft)}}.cm{{font-size:12px;color:var(--soft)}}
-body.locked{{overflow:hidden}}
 footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/1 var(--d);letter-spacing:0}}footer .wm sup{{font-size:.35em;vertical-align:1.2em;margin-left:3px}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
 @media(prefers-reduced-motion:reduce){{.track i{{transition:none}}}}
 @media(max-width:1000px){{.effect{{grid-template-columns:1fr}}.effect-sw{{grid-template-columns:repeat(2,1fr)}}.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
-main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}nav .ng{{flex-basis:100%;margin:10px 0 0}}nav a.fl{{padding-left:16px}}
-.panel{{padding:40px 22px 60px;width:100vw}}.x{{margin:-24px -8px 0 0}}.cdb{{grid-template-columns:1fr;gap:12px}}.clist a{{grid-template-columns:1fr 50px}}.clist span{{display:none}}}}
+main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}.nv{{flex-direction:row;flex-wrap:wrap}}.seg{{flex-basis:100%;margin-bottom:8px}}nav .ng{{margin:0}}nav a.fl{{display:none}}
+.panel{{padding:40px 0}}.cdb{{grid-template-columns:1fr;gap:12px}}.clist a{{grid-template-columns:1fr 50px}}.clist span{{display:none}}}}
 </style></head><body>
-<div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}{'' if any(k == "components" for k, *_ in sec) else '<div class="soon">Components, coming next.</div>'}</nav>
+<div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}{'' if has_c else '<div class="soon">Components, coming next.</div>'}</nav>
 <main>{body}<footer><div class="wm">{lockup}</div><p>Generated from the code on {date.today().strftime('%-d %B %Y')}. Nothing here is maintained by hand.</p></footer></main></div>
 <script>
-const links=[...document.querySelectorAll('nav a')];
+const links=[...document.querySelectorAll('nav .nv a[data-k]')];
+const viewOf=h=>/^#(c-|f-|components)/.test(h)?'components':'design';
+const setView=v=>{{document.querySelectorAll('.view,.nv').forEach(x=>x.hidden=x.dataset.view!==v);
+  document.querySelectorAll('.seg a').forEach(a=>a.classList.toggle('on',a.dataset.view===v))}};
+setView(viewOf(location.hash));if(location.hash&&!location.hash.startsWith('#c-'))document.querySelector(location.hash)?.scrollIntoView();
+document.addEventListener('click',ev=>{{const a=ev.target.closest('a[href^="#"]');if(!a||a.dataset.c)return;const h=a.getAttribute('href');const v=viewOf(h);
+  if(document.querySelector(`.view[data-view="${{v}}"]`).hidden){{ev.preventDefault();setView(v);history.pushState(null,'',h);
+    const t=a.dataset.view?null:document.querySelector(h);t?t.scrollIntoView():scrollTo(0,0)}}}});
+window.addEventListener('popstate',()=>setView(viewOf(location.hash)));
 const io=new IntersectionObserver(es=>es.forEach(x=>{{if(x.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.dataset.k===x.target.id))}}),{{rootMargin:'-40% 0px -55% 0px'}});
 document.querySelectorAll('section,.fam').forEach(s=>io.observe(s));
 const sheet=document.getElementById('sheet');
 if(sheet){{
   const show=n=>{{const a=sheet.querySelector(`.cd[data-c="${{CSS.escape(n)}}"]`);if(!a)return false;
-    sheet.querySelectorAll('.cd').forEach(x=>x.hidden=x!==a);sheet.hidden=false;document.body.classList.add('locked');sheet.querySelector('.panel').scrollTop=0;return true}};
-  const hide=()=>{{sheet.hidden=true;document.body.classList.remove('locked')}};
-  const fromHash=()=>{{const m=location.hash.match(/^#c-(.+)$/);m&&show(decodeURIComponent(m[1]))?0:hide()}};
-  document.addEventListener('click',ev=>{{const a=ev.target.closest('a[data-c]');if(a){{ev.preventDefault();if(show(a.dataset.c))history.pushState(null,'','#c-'+a.dataset.c);return}}
-    if(ev.target.closest('[data-close]')){{hide();history.pushState(null,'',location.pathname+location.search)}}}});
-  document.addEventListener('keydown',ev=>{{if(ev.key==='Escape'&&!sheet.hidden){{hide();history.pushState(null,'',location.pathname+location.search)}}}});
+    sheet.querySelectorAll('.cd').forEach(x=>x.hidden=x!==a);sheet.hidden=false;document.getElementById('components').hidden=true;
+    document.querySelectorAll('nav a.fl').forEach(l=>l.classList.toggle('on',l.dataset.c===n));scrollTo(0,0);return true}};
+  const hide=()=>{{if(sheet.hidden)return;sheet.hidden=true;document.getElementById('components').hidden=false;document.querySelectorAll('nav a.fl.on').forEach(l=>l.classList.remove('on'))}};
+  const fromHash=()=>{{if(location.hash.startsWith('#c-'))setView('components');const m=location.hash.match(/^#c-(.+)$/);m&&show(decodeURIComponent(m[1]))?0:hide()}};
+  document.addEventListener('click',ev=>{{const a=ev.target.closest('a[data-c]');if(a){{ev.preventDefault();setView('components');if(show(a.dataset.c))history.pushState(null,'','#c-'+a.dataset.c);return}}
+    const h=ev.target.closest('a[href^="#"]');if(h&&!sheet.hidden){{hide()}}}});
+  document.addEventListener('keydown',ev=>{{if(ev.key==='Escape'&&!sheet.hidden){{hide();history.pushState(null,'','#components');scrollTo(0,0)}}}});
   window.addEventListener('popstate',fromHash);fromHash();
 }}
 </script></body></html>"""
