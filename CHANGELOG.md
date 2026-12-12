@@ -9,6 +9,7 @@
 - `design-system.json` can name a `primary` colour and `restricted` tokens (allowed paths, label, reason). Restricted colours get their own group, one block per shared rule; the audit flags them anywhere else.
 - `functional` types in `design-system.json` (named black/white strengths for glass, shadows, borders) get their own section, out of the palette.
 - Inline colours in exception folders are left off the page.
+- Components: reusable views, button styles and modifiers, with inputs, variants, tokens, what they're built from and where they're used; grouped into families from design-system.json.
 - Semantic tokens that point at values or other tokens (Spacing.space16, Palette.textSecondary) are resolved, so the page still counts them.
 - Naming section in best-practices.md (primitive vs semantic tokens, role names, on- pairs, scale patterns, word order, casing); Propose suggests names.
 - Shadows wrapped in a helper (a named elevation) are found and labelled with the helper's name.

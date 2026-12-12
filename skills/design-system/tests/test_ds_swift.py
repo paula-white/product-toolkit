@@ -94,6 +94,13 @@ class ExtractTests(unittest.TestCase):
         self.assertIn(28, [r["value"] for r in inv["spacing"] if r["file"].endswith("Tokens.swift")])
         self.assertIn(0.42, [r["value"] for r in inv["opacity"]])
 
+    def test_components_are_found_with_their_uses(self):
+        comps = {c["name"]: c for c in self.inv["components"]}
+        self.assertIn("BookCard", comps)
+        self.assertFalse(comps["BookCard"]["screen"])
+        self.assertTrue(comps["HomeView"]["screen"])
+        self.assertGreaterEqual(comps["BookCard"]["uses"], 1)
+
     def test_token_pointing_at_a_sibling_resolves(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ds", os.path.join(os.path.dirname(__file__), "..", "scripts", "ds_swift.py"))

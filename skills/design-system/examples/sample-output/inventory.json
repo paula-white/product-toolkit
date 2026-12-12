@@ -422,6 +422,95 @@
    "view": "SettingsView"
   }
  ],
+ "components": [
+  {
+   "name": "StreakGlow",
+   "file": "Motion/StreakGlow.swift",
+   "line": 3,
+   "kind": "view",
+   "private": false,
+   "doc": "",
+   "params": [],
+   "variants": [],
+   "tokens": [
+    "Palette.glow"
+   ],
+   "screen": false,
+   "family": null,
+   "uses": 0,
+   "used_in": [],
+   "built_from": []
+  },
+  {
+   "name": "HomeView",
+   "file": "Screens/HomeView.swift",
+   "line": 3,
+   "kind": "view",
+   "private": false,
+   "doc": "",
+   "params": [],
+   "variants": [],
+   "tokens": [
+    "Palette.coral",
+    "Palette.ink",
+    "Palette.paper"
+   ],
+   "screen": true,
+   "family": null,
+   "uses": 0,
+   "used_in": [],
+   "built_from": [
+    "BookCard"
+   ]
+  },
+  {
+   "name": "BookCard",
+   "file": "Screens/HomeView.swift",
+   "line": 29,
+   "kind": "view",
+   "private": false,
+   "doc": "",
+   "params": [
+    {
+     "name": "title",
+     "type": "String",
+     "default": "",
+     "binding": false
+    }
+   ],
+   "variants": [],
+   "tokens": [
+    "Functional.shadow",
+    "Palette.teal"
+   ],
+   "screen": false,
+   "family": null,
+   "uses": 2,
+   "used_in": [
+    "HomeView"
+   ],
+   "built_from": []
+  },
+  {
+   "name": "SettingsView",
+   "file": "Screens/SettingsView.swift",
+   "line": 3,
+   "kind": "view",
+   "private": false,
+   "doc": "",
+   "params": [],
+   "variants": [],
+   "tokens": [
+    "Palette.ink",
+    "Palette.paperWarm"
+   ],
+   "screen": true,
+   "family": null,
+   "uses": 0,
+   "used_in": [],
+   "built_from": []
+  }
+ ],
  "token_usage": {
   "AppFont.display": {
    "uses": 2,

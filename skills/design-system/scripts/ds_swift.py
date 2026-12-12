@@ -471,6 +471,85 @@ def resolve_aliases(text, aliases):
     return text
 
 
+SCREEN_SUFFIXES = ("View", "Screen", "Sheet", "Page")
+
+
+def struct_end(text, brace):
+    depth, i = 1, brace + 1
+    while depth and i < len(text):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        i += 1
+    return i
+
+
+def scan_components(files, token_owners, hidden_views, system):
+    """Reusable views, button styles and view modifiers, with what they take, what they're built from
+    and where they're used. files: [(rel, stripped_text, raw_text)]."""
+    cfg = (system or {}).get("components", {})
+    screens = set(cfg.get("screens", []))
+    family_of = {m: fam for fam, v in cfg.items() if isinstance(v, dict) for m in v.get("members", [])}
+    found = []
+    for rel, text, raw in files:
+        raw_lines = raw.split("\n")
+        for m in re.finditer(r"\b(?:(private|fileprivate)\s+)?struct\s+(\w+)\s*(?:<[^>{]*>)?\s*:\s*([^{]*)\{", text):
+            name, conf = m.group(2), m.group(3)
+            kind = ("style" if re.search(r"\bButtonStyle\b", conf) else "modifier" if re.search(r"\bViewModifier\b", conf)
+                    else "shape" if re.search(r"\bShape\b", conf) else "view" if re.search(r"\bView\b", conf) else None)
+            if not kind or name in hidden_views:
+                continue
+            end = struct_end(text, m.end() - 1)
+            body = text[m.end():end - 1]
+            ln = line_of(text, m.start())
+            doc = []
+            k = ln - 2
+            while k >= 0 and raw_lines[k].strip().startswith("///"):
+                doc.insert(0, raw_lines[k].strip()[3:].strip())
+                k -= 1
+            # Inputs: top-level stored properties without a state wrapper.
+            params = []
+            for pm in re.finditer(r"^ {4}((?:@Binding|@ViewBuilder)\s+)?(?:var|let)\s+(\w+)\s*:\s*([^=\n{]+?)\s*(?:=\s*([^\n]+))?$", body, re.M):
+                if pm.group(2) == "body":
+                    continue
+                params.append({"name": pm.group(2), "type": pm.group(3).strip(), "default": (pm.group(4) or "").strip()[:40],
+                               "binding": bool(pm.group(1) and "Binding" in pm.group(1))})
+            variants = []
+            for em in re.finditer(r"\benum\s+(\w+)[^{]*\{", body):
+                inner = body[em.end():struct_end(body, em.end() - 1) - 1]
+                cases = re.findall(r"\bcase\s+([\w, ]+)", inner)
+                names = [c.strip() for grp in cases for c in grp.split(",") if c.strip() and "(" not in c]
+                if names:
+                    variants.append({"enum": em.group(1), "cases": names})
+            tokens = sorted(set(re.findall(r"\b((?:" + "|".join(map(re.escape, token_owners)) + r")\.\w+)", body))) if token_owners else []
+            screen = name in screens or (name.endswith(SCREEN_SUFFIXES) and name not in family_of)
+            found.append({"name": name, "file": rel, "line": ln, "kind": kind, "private": bool(m.group(1)),
+                          "doc": " ".join(doc), "params": params, "variants": variants, "tokens": tokens,
+                          "screen": screen, "family": family_of.get(name), "span": (rel, m.start(), end)})
+    # Where each is used: Name( for views and shapes, Name() inside .buttonStyle/.modifier for the rest.
+    names = {c["name"] for c in found}
+    for c in found:
+        uses, where = 0, set()
+        pat = re.compile(r"(?<![\w.])" + re.escape(c["name"]) + r"\s*[({]")
+        for rel, text, _ in files:
+            # A file with its own type of the same name (a private Encodable twin) isn't using this one.
+            if rel != c["file"] and re.search(r"\b(?:struct|class|enum)\s+" + re.escape(c["name"]) + r"\b", text):
+                continue
+            for um in pat.finditer(text):
+                if (rel, um.start()) and c["span"][0] == rel and c["span"][1] <= um.start() < c["span"][2]:
+                    continue
+                encl = [x for x in found if x["span"][0] == rel and x["span"][1] <= um.start() < x["span"][2]]
+                if any(x["span"][1] == um.start() for x in encl):
+                    continue
+                uses += 1
+                where.add(min(encl, key=lambda x: x["span"][2] - x["span"][1])["name"] if encl else os.path.basename(rel).replace(".swift", ""))
+        c["uses"], c["used_in"] = uses, sorted(where)
+        own = [x for x in found if x["span"][0] == c["span"][0] and c["span"][1] < x["span"][1] < c["span"][2]]
+        c["built_from"] = sorted({n for n in names if n != c["name"] and re.search(r"(?<![\w.])" + re.escape(n) + r"\s*[({]",
+                                  next(t for r, t, _ in files if r == c["file"])[c["span"][1]:c["span"][2]])} - {x["name"] for x in own})
+    for c in found:
+        c.pop("span")
+    return found
+
+
 def cmd_extract(args):
     root = os.path.abspath(args.repo)
     inv = defaultdict(list)
@@ -513,6 +592,16 @@ def cmd_extract(args):
                 inv[k][start:] = [r for r in inv[k][start:] if not any(a <= r["line"] <= b for a, b in drop)]
 
     usage, used_in = token_usage(texts, inv["token_defs"])
+    system_cfg = None
+    if os.path.exists(sp):
+        with open(sp) as fh:
+            system_cfg = json.load(fh)
+    raws = {}
+    for p in paths:
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            raws[os.path.relpath(p, root)] = fh.read()
+    owners = sorted({d["value"].split(".")[0] for d in inv["token_defs"] if d["kind"] in ("color", "font", "number")})
+    inv["components"] = scan_components([(r, t, raws[r]) for r, t in texts], owners, hidden_views, system_cfg)
     os.makedirs(args.out, exist_ok=True)
     data = {k: v for k, v in inv.items()}
     data["token_usage"] = {k: {"uses": usage[k], "files": len(used_in[k])} for k in sorted(usage)}
@@ -1110,6 +1199,49 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     sec.append(("motion", "Motion", (f"{len(mo)} timings.", "Hover to play."),
                 f'<button class="cta" onclick="document.body.classList.toggle(\'playall\')">Play all <i>→</i></button><div class="mos">{"".join(rows)}</div>'))
 
+    # ---- components
+    comps = [c for c in data.get("components", []) if not c["screen"]]
+    if comps:
+        cfg = (system or {}).get("components", {})
+        fams = [(k, v) for k, v in cfg.items() if isinstance(v, dict)]
+        listed = {m for _, v in fams for m in v.get("members", [])}
+        other = [c["name"] for c in comps if c["name"] not in listed]
+        if other:
+            fams.append(("Other" if fams else "Components", {"members": other}))
+        by = {c["name"]: c for c in comps}
+
+        def comp_card(c):
+            pills = f'<span class="pill ask">{e(c["kind"])}</span>'
+            if c["uses"] == 0:
+                pills += ' <span class="pill drift">unused</span>'
+            var = "".join(f'<p class="cv"><b>{e(v["enum"])}</b> {"".join(f"<i>{e(x)}</i>" for x in v["cases"])}</p>' for v in c["variants"])
+            ps = "".join(f'<li><code>{e(x["name"])}</code> <span>{e(x["type"])}{" = " + e(x["default"]) if x["default"] else ""}</span></li>' for x in c["params"])
+            tk = "".join(f"<i>{e(t.split('.', 1)[1])}</i>" for t in c["tokens"])
+            bf = ", ".join(c["built_from"])
+            return (f'<div class="comp"><div class="ch"><b>{e(c["name"])}</b>{pills}</div>'
+                    + (f'<p class="cdoc">{e(c["doc"])}</p>' if c["doc"] else "")
+                    + var + (f'<ul class="cps">{ps}</ul>' if ps else "")
+                    + (f'<p class="ctk">{tk}</p>' if tk else "")
+                    + (f'<p class="cm">Built from {e(bf)}</p>' if bf else "")
+                    + f'<p class="cm">Used in {e(", ".join(c["used_in"][:4]) or "nothing")}{" +" + str(len(c["used_in"]) - 4) if len(c["used_in"]) > 4 else ""} · ×{c["uses"]}</p>'
+                    + f'<p class="cm"><code title="{e(c["file"])}">{e(os.path.basename(c["file"]))}:{c["line"]}</code></p></div>')
+
+        html_c, shown = "", 0
+        for fam, v in fams:
+            members = [by[m] for m in v.get("members", []) if m in by]
+            if not members:
+                continue
+            shown += len(members)
+            note = f'<p class="note">{e(v["note"])}</p>' if v.get("note") else ""
+            if v.get("collapsed"):
+                rows = "".join(f'<li><b>{e(c["name"])}</b><span>{e(c["doc"][:110])}</span><code>×{c["uses"]}</code></li>' for c in members)
+                html_c += f'<h3>{e(fam)} <em>{len(members)}</em></h3>{note}<ul class="clist">{rows}</ul>'
+            else:
+                html_c += f'<h3>{e(fam)} <em>{len(members)}</em></h3>{note}<div class="comps">{"".join(comp_card(c) for c in members)}</div>'
+        screens = sorted({c["name"] for c in data.get("components", []) if c["screen"]})
+        html_c += f'<h3>Screens <em>{len(screens)}</em></h3><p class="note">Built from the components above: {e(", ".join(screens))}.</p>'
+        sec.append(("components", "Components", (f"{shown} components.", "What each takes, and what it's made of."), html_c))
+
     # ---- page
     word = brand.get("wordmark") or [w.upper() for w in project.split()][:2] or [project.upper()]
     mark = brand.get("mark", "")
@@ -1190,12 +1322,21 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .mo{{display:grid;grid-template-columns:330px 46px 1fr;gap:18px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}}.mo code{{color:var(--light)}}.mo span{{color:var(--soft);font-size:12px}}
 .track{{position:relative;height:22px}}.track:before{{content:"";position:absolute;left:0;right:0;top:10px;border-top:1px dashed var(--line)}}
 .track i{{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);transition:left var(--d) var(--e)}}.mo:hover .track i,.playall .track i{{left:calc(100% - 20px)}}
+/* components */
+.comps{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}}.comp{{background:var(--card);border-radius:24px;padding:24px 22px 20px;display:flex;flex-direction:column;gap:10px}}
+.comp .ch{{display:flex;flex-wrap:wrap;align-items:center;gap:8px}}.comp .ch b{{font:400 22px/1 var(--d);text-transform:none;margin-right:4px}}
+.comp p{{margin:0;overflow-wrap:anywhere}}.cdoc{{font:italic 18px/1.3 var(--ed)}}.cm{{font-size:12px;color:var(--soft)}}
+.cv{{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}}.cv b{{font-weight:600;margin-right:4px}}.cv i,.ctk i{{font-style:normal;border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11.5px}}
+.cv i{{border-color:var(--acc);color:var(--acc)}}.ctk{{display:flex;flex-wrap:wrap;gap:5px}}.ctk i{{color:var(--soft)}}
+.cps{{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}}.cps li{{font-size:12px}}.cps code{{color:var(--light)}}.cps span{{color:var(--soft)}}
+.clist{{list-style:none;margin:0;padding:0}}.clist li{{display:grid;grid-template-columns:240px 1fr 50px;gap:18px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline}}
+.clist b{{font:400 17px/1 var(--d)}}.clist span{{font:italic 16px/1.3 var(--ed);color:var(--soft)}}
 footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/1 var(--d);letter-spacing:0}}footer .wm sup{{font-size:.35em;vertical-align:1.2em;margin-left:3px}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
 @media(prefers-reduced-motion:reduce){{.track i{{transition:none}}}}
 @media(max-width:1000px){{.effect{{grid-template-columns:1fr}}.effect-sw{{grid-template-columns:repeat(2,1fr)}}.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
 main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}}}
 </style></head><body>
-<div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}<div class="soon">Components, coming next.</div></nav>
+<div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}{'' if any(k == "components" for k, *_ in sec) else '<div class="soon">Components, coming next.</div>'}</nav>
 <main>{body}<footer><div class="wm">{lockup}</div><p>Generated from the code on {date.today().strftime('%-d %B %Y')}. Nothing here is maintained by hand.</p></footer></main></div>
 <script>
 const links=[...document.querySelectorAll('nav a')];
