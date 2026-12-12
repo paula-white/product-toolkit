@@ -1,19 +1,22 @@
 # Design system
 
-**A design system built from your product, not the other way round.**
+**Your product's design language shouldn't live in your head or your chat history.**
 
-Most design system tools assume you start with a system. This skill is for products that already exist: built fast, often with AI, with colours, type sizes and spacing typed straight into the code. It reads the code, shows you the system that's already in there (and where it has drifted), helps you decide what the real system is, and then keeps new code in line with it.
+Most design system tools assume you start with a system. This skill is for products that already exist: built fast, often with AI, with colours, type sizes and spacing typed straight into the code. The decisions are already in there. They just aren't written down, so every new feature risks quietly making new ones.
+
+The skill finds the decisions your product has already made, asks you about the ones that conflict, writes down what you approve, and keeps AI building to it.
 
 ## What it does
 
-1. **Extract.** Reads the codebase and inventories every colour, type size, spacing value, corner radius, shadow, opacity and animation, with the file and line for each. It finds the tokens you already have and measures how much they're actually used. Read-only.
-2. **Propose.** Claude turns the inventory into a proposed system: scales taken from what the product already uses most, plus the places that are deliberately outside the system. You decide; nothing is applied until you agree.
-3. **Audit.** Checks new code against the agreed system and flags hardcoded values, with the nearest token to use instead. Only looks at lines that changed.
-4. **Refactor.** Only when you ask, one screen at a time.
+1. **Discover.** Reads the codebase and inventories every colour, type size, spacing value, corner radius, shadow, opacity and animation, with the file and line for each. It finds the tokens you already have and measures how much they're actually used. Read-only.
+2. **Review.** Claude turns the inventory into a proposed system: scales taken from what the product already uses most, plus the places that are deliberately outside the system. You decide; nothing is applied until you agree.
+3. **Document.** Writes the agreed system down: tokens in the code, `design-system.json` for the rules, and a docs page with every foundation and component.
+4. **Maintain.** Checks new code against the agreed system and flags hardcoded values, with the nearest token to use instead. Only looks at lines that changed.
+5. **Refactor.** Only when you ask, one screen at a time.
 
 Rules that live in your head can live in the system too: name a primary colour, or keep a colour for one job (say, an animated background) and the audit flags it anywhere else.
 
-The extract step also generates a docs page that wears your product's brand. Each token shows the description from its code comment. It takes its colours from your tokens and its fonts from your font files. Hover the motion rows to play your animations.
+The docs page wears your product's brand: its colours come from your tokens and its fonts from your font files. The menu has two parts. Design covers the foundations, and each token shows the description from its code comment. Components shows each one as a tile; click it for its examples, inputs, tokens and where it's used. Hover the motion rows to play your animations.
 
 ![The generated docs page for a sample app: overview and health check](examples/overview.png)
 

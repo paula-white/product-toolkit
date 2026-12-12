@@ -10,7 +10,7 @@ Built for [Claude Code](https://claude.com/claude-code) skills. Each skill is se
 
 | Skill | What it does | Status |
 |---|---|---|
-| [design-system](skills/design-system) | Derives a design system from an existing codebase, generates a branded docs page, and checks new code against it | Beta · SwiftUI |
+| [design-system](skills/design-system) | Uncovers the design patterns already in your codebase, surfaces inconsistencies for review, documents the decisions you approve, and helps AI keep to them as the product grows | Beta · SwiftUI |
 
 ## Install a skill
 
