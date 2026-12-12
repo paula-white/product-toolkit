@@ -94,6 +94,17 @@ class ExtractTests(unittest.TestCase):
         self.assertIn(28, [r["value"] for r in inv["spacing"] if r["file"].endswith("Tokens.swift")])
         self.assertIn(0.42, [r["value"] for r in inv["opacity"]])
 
+    def test_token_pointing_at_a_sibling_resolves(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ds", os.path.join(os.path.dirname(__file__), "..", "scripts", "ds_swift.py"))
+        ds = importlib.util.module_from_spec(spec); spec.loader.exec_module(ds)
+        src = ("enum Type {\n    static let card = Font.custom(\"X\", size: 22, relativeTo: .title3)\n"
+               "    static let button = card\n    static let small = Font.caption\n}\n")
+        aliases = ds.token_aliases([src])
+        out = ds.resolve_aliases("Text(\"a\").font(Type.button).font(Type.small)", aliases)
+        self.assertIn('.custom("X", size: 22', out)
+        self.assertIn(".font(.caption)", out)
+
     def test_opacities_in_exception_folders_are_left_off(self):
         out = tempfile.mkdtemp()
         repo = os.path.join(out, "App")

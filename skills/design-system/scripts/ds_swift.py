@@ -447,6 +447,10 @@ def token_aliases(texts):
                 out[f"{owner}.{m.group(1)}"] = rhs[4:]
             elif re.match(r"Animation\.\w+\(", rhs):
                 out[f"{owner}.{m.group(1)}"] = rhs[9:]
+            elif re.fullmatch(r"Font\.(?:" + "|".join(TEXT_STYLES) + r")", rhs):
+                out[f"{owner}.{m.group(1)}"] = rhs[4:]
+            elif re.fullmatch(r"[a-z]\w*", rhs):  # another token on the same type: buttonLabel = titleCard
+                refs[f"{owner}.{m.group(1)}"] = f"{owner}.{rhs}"
             elif re.fullmatch(r"[A-Z]\w*\.\w+(?:\.opacity\(\s*" + NUM + r"\s*\))?", rhs):
                 refs[f"{owner}.{m.group(1)}"] = rhs
     # Only follow a reference to a token this project defines (not Color.black and friends).
