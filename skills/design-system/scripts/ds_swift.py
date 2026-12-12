@@ -1218,7 +1218,10 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
             ps = "".join(f'<li><code>{e(x["name"])}</code> <span>{e(x["type"])}{" = " + e(x["default"]) if x["default"] else ""}</span></li>' for x in c["params"])
             tk = "".join(f"<i>{e(t.split('.', 1)[1])}</i>" for t in c["tokens"])
             bf = ", ".join(c["built_from"])
-            return (f'<div class="comp"><div class="ch"><b>{e(c["name"])}</b>{pills}</div>'
+            shot = os.path.join(out, "components", c["name"] + ".png")
+            pic = (f'<div class="cshot"><img src="components/{e(c["name"])}.png" alt="{e(c["name"])}" loading="lazy" '
+                   f'width="{png_size(shot)[0] / 3:.0f}"></div>' if os.path.exists(shot) else "")
+            return (f'<div class="comp">{pic}<div class="ch"><b>{e(c["name"])}</b>{pills}</div>'
                     + (f'<p class="cdoc">{e(c["doc"])}</p>' if c["doc"] else "")
                     + var + (f'<ul class="cps">{ps}</ul>' if ps else "")
                     + (f'<p class="ctk">{tk}</p>' if tk else "")
@@ -1324,6 +1327,7 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .track i{{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);transition:left var(--d) var(--e)}}.mo:hover .track i,.playall .track i{{left:calc(100% - 20px)}}
 /* components */
 .comps{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}}.comp{{background:var(--card);border-radius:24px;padding:24px 22px 20px;display:flex;flex-direction:column;gap:10px}}
+.cshot{{margin:-24px -22px 6px;border-radius:24px 24px 0 0;overflow:hidden;background:var(--dark);display:flex;justify-content:center}}.cshot img{{max-width:100%;height:auto;display:block}}
 .comp .ch{{display:flex;flex-wrap:wrap;align-items:center;gap:8px}}.comp .ch b{{font:400 22px/1 var(--d);text-transform:none;margin-right:4px}}
 .comp p{{margin:0;overflow-wrap:anywhere}}.cdoc{{font:italic 18px/1.3 var(--ed)}}.cm{{font-size:12px;color:var(--soft)}}
 .cv{{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}}.cv b{{font-weight:600;margin-right:4px}}.cv i,.ctk i{{font-style:normal;border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11.5px}}
