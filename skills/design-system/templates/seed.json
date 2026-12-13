@@ -1,0 +1,26 @@
+{
+  "name": "Sample",
+  "platform": "ios",
+  "feel": "balanced",
+  "colors": {
+    "primary": "#FF6B5B",
+    "neutral": "#1C1B22"
+  },
+  "accents": {
+    "sand": {
+      "hex": "#EED9B6",
+      "use": "Illustration backgrounds and tiles"
+    }
+  },
+  "fonts": {
+    "display": {
+      "family": "DM Serif Display",
+      "weight": 400,
+      "weights": [
+        400
+      ]
+    },
+    "body": "Inter"
+  },
+  "specimen": "A line of real copy from your product"
+}

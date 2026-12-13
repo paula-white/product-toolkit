@@ -10,7 +10,7 @@ Built for [Claude Code](https://claude.com/claude-code) skills. Each skill is se
 
 | Skill | What it does | Status |
 |---|---|---|
-| [design-system](skills/design-system) | Uncovers the design patterns already in your codebase, surfaces inconsistencies for review, documents the decisions you approve, and helps AI keep to them as the product grows | Beta · SwiftUI |
+| [design-system](skills/design-system) | Creates a design system from a few values before any code or Figma exists, or uncovers the one already in your codebase; documents the decisions you approve and helps AI keep to them as the product grows | Beta · SwiftUI, CSS, W3C tokens |
 
 ## Install a skill
 

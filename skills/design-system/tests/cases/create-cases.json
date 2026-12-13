@@ -1,0 +1,3594 @@
+{
+ "$about": "Shared cases for every copy of ds_create. Regenerate with make_cases.py.",
+ "cases": [
+  {
+   "seed": {
+    "name": "Coral",
+    "feel": "balanced",
+    "colors": {
+     "primary": "#FF6B5B"
+    },
+    "platform": "web",
+    "fonts": {
+     "display": {
+      "family": "Display",
+      "weight": 700
+     },
+     "body": {
+      "family": "Body",
+      "weight": 400
+     }
+    }
+   },
+   "expect": {
+    "palette": {
+     "primary": [
+      [
+       50,
+       "#FFF4F0"
+      ],
+      [
+       100,
+       "#FFE5DB"
+      ],
+      [
+       200,
+       "#FFC9B8"
+      ],
+      [
+       300,
+       "#FFA28B"
+      ],
+      [
+       400,
+       "#FF6B5B"
+      ],
+      [
+       500,
+       "#DD5044"
+      ],
+      [
+       600,
+       "#B63C33"
+      ],
+      [
+       700,
+       "#912E28"
+      ],
+      [
+       800,
+       "#6F211D"
+      ],
+      [
+       900,
+       "#4A1916"
+      ],
+      [
+       950,
+       "#2A1311"
+      ]
+     ],
+     "neutral": [
+      [
+       0,
+       "#FFFFFF"
+      ],
+      [
+       50,
+       "#FCF9F9"
+      ],
+      [
+       100,
+       "#F4F2F1"
+      ],
+      [
+       200,
+       "#EAE3E1"
+      ],
+      [
+       300,
+       "#D8D1D0"
+      ],
+      [
+       400,
+       "#A6A09F"
+      ],
+      [
+       500,
+       "#797372"
+      ],
+      [
+       600,
+       "#5A5453"
+      ],
+      [
+       700,
+       "#443E3D"
+      ],
+      [
+       800,
+       "#2E2928"
+      ],
+      [
+       900,
+       "#1D1817"
+      ],
+      [
+       950,
+       "#110F0F"
+      ],
+      [
+       1000,
+       "#080707"
+      ]
+     ],
+     "error": [
+      [
+       50,
+       "#FFF4EF"
+      ],
+      [
+       100,
+       "#FFE5D9"
+      ],
+      [
+       200,
+       "#FFCAB4"
+      ],
+      [
+       300,
+       "#FFA383"
+      ],
+      [
+       400,
+       "#FF6E48"
+      ],
+      [
+       500,
+       "#D92D20"
+      ],
+      [
+       600,
+       "#B63C30"
+      ],
+      [
+       700,
+       "#912E26"
+      ],
+      [
+       800,
+       "#6F211B"
+      ],
+      [
+       900,
+       "#4E1511"
+      ],
+      [
+       950,
+       "#330B08"
+      ]
+     ],
+     "success": [
+      [
+       50,
+       "#E2FFEF"
+      ],
+      [
+       100,
+       "#B6FED7"
+      ],
+      [
+       200,
+       "#9CECC2"
+      ],
+      [
+       300,
+       "#7CD3A7"
+      ],
+      [
+       400,
+       "#58B789"
+      ],
+      [
+       500,
+       "#349C6E"
+      ],
+      [
+       600,
+       "#12875A"
+      ],
+      [
+       700,
+       "#006642"
+      ],
+      [
+       800,
+       "#004D30"
+      ],
+      [
+       900,
+       "#003520"
+      ],
+      [
+       950,
+       "#002112"
+      ]
+     ],
+     "warning": [
+      [
+       50,
+       "#FFF5E9"
+      ],
+      [
+       100,
+       "#FFE7CA"
+      ],
+      [
+       200,
+       "#FFCD95"
+      ],
+      [
+       300,
+       "#F9AB54"
+      ],
+      [
+       400,
+       "#DF8B31"
+      ],
+      [
+       500,
+       "#C26A00"
+      ],
+      [
+       600,
+       "#A05500"
+      ],
+      [
+       700,
+       "#814200"
+      ],
+      [
+       800,
+       "#623100"
+      ],
+      [
+       900,
+       "#452000"
+      ],
+      [
+       950,
+       "#2D1200"
+      ]
+     ]
+    },
+    "themes": {
+     "light": {
+      "background": [
+       "neutral.50",
+       "#FCF9F9"
+      ],
+      "surface": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceRaised": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceSunken": [
+       "neutral.100",
+       "#F4F2F1"
+      ],
+      "textPrimary": [
+       "neutral.900",
+       "#1D1817"
+      ],
+      "textSecondary": [
+       "neutral.600",
+       "#5A5453"
+      ],
+      "textDisabled": [
+       "neutral.400",
+       "#A6A09F"
+      ],
+      "border": [
+       "neutral.200",
+       "#EAE3E1"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#797372"
+      ],
+      "primary": [
+       "primary.400",
+       "#FF6B5B"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#110F0F"
+      ],
+      "primaryPressed": [
+       "primary.500",
+       "#DD5044"
+      ],
+      "primaryText": [
+       "primary.600",
+       "#B63C33"
+      ],
+      "primaryContainer": [
+       "primary.100",
+       "#FFE5DB"
+      ],
+      "onPrimaryContainer": [
+       "primary.900",
+       "#4A1916"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.600",
+       "#B63C30"
+      ],
+      "errorText": [
+       "error.500",
+       "#D92D20"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.700",
+       "#006642"
+      ],
+      "successText": [
+       "success.700",
+       "#006642"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#110F0F"
+      ],
+      "warningPressed": [
+       "warning.600",
+       "#A05500"
+      ],
+      "warningText": [
+       "warning.600",
+       "#A05500"
+      ],
+      "focusRing": [
+       "primary.500",
+       "#DD5044"
+      ],
+      "inverseSurface": [
+       "neutral.900",
+       "#1D1817"
+      ],
+      "onInverseSurface": [
+       "neutral.50",
+       "#FCF9F9"
+      ],
+      "inversePrimary": [
+       "primary.400",
+       "#FF6B5B"
+      ]
+     },
+     "dark": {
+      "background": [
+       "neutral.950",
+       "#110F0F"
+      ],
+      "surface": [
+       "neutral.900",
+       "#1D1817"
+      ],
+      "surfaceRaised": [
+       "neutral.800",
+       "#2E2928"
+      ],
+      "surfaceSunken": [
+       "neutral.1000",
+       "#080707"
+      ],
+      "textPrimary": [
+       "neutral.50",
+       "#FCF9F9"
+      ],
+      "textSecondary": [
+       "neutral.300",
+       "#D8D1D0"
+      ],
+      "textDisabled": [
+       "neutral.600",
+       "#5A5453"
+      ],
+      "border": [
+       "neutral.700",
+       "#443E3D"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#797372"
+      ],
+      "primary": [
+       "primary.400",
+       "#FF6B5B"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#110F0F"
+      ],
+      "primaryPressed": [
+       "primary.300",
+       "#FFA28B"
+      ],
+      "primaryText": [
+       "primary.400",
+       "#FF6B5B"
+      ],
+      "primaryContainer": [
+       "primary.900",
+       "#4A1916"
+      ],
+      "onPrimaryContainer": [
+       "primary.100",
+       "#FFE5DB"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "errorText": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.500",
+       "#349C6E"
+      ],
+      "successText": [
+       "success.500",
+       "#349C6E"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#110F0F"
+      ],
+      "warningPressed": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "warningText": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "focusRing": [
+       "primary.400",
+       "#FF6B5B"
+      ],
+      "inverseSurface": [
+       "neutral.100",
+       "#F4F2F1"
+      ],
+      "onInverseSurface": [
+       "neutral.900",
+       "#1D1817"
+      ],
+      "inversePrimary": [
+       "primary.600",
+       "#B63C33"
+      ]
+     }
+    },
+    "type": [
+     [
+      "hero",
+      48,
+      52,
+      700
+     ],
+     [
+      "display",
+      40,
+      44,
+      700
+     ],
+     [
+      "headline",
+      32,
+      36,
+      700
+     ],
+     [
+      "title",
+      24,
+      32,
+      600
+     ],
+     [
+      "subtitle",
+      20,
+      24,
+      400
+     ],
+     [
+      "body",
+      16,
+      24,
+      400
+     ],
+     [
+      "label",
+      16,
+      20,
+      600
+     ],
+     [
+      "caption",
+      13,
+      18,
+      400
+     ]
+    ]
+   }
+  },
+  {
+   "seed": {
+    "name": "Neon",
+    "feel": "bold",
+    "colors": {
+     "primary": "#E8FF1A"
+    },
+    "platform": "web",
+    "fonts": {
+     "display": {
+      "family": "Display",
+      "weight": 700
+     },
+     "body": {
+      "family": "Body",
+      "weight": 400
+     }
+    }
+   },
+   "expect": {
+    "palette": {
+     "primary": [
+      [
+       50,
+       "#F3FFBB"
+      ],
+      [
+       100,
+       "#E8FF1A"
+      ],
+      [
+       200,
+       "#D1E600"
+      ],
+      [
+       300,
+       "#B8CB00"
+      ],
+      [
+       400,
+       "#9DAD00"
+      ],
+      [
+       500,
+       "#829014"
+      ],
+      [
+       600,
+       "#697233"
+      ],
+      [
+       700,
+       "#545840"
+      ],
+      [
+       800,
+       "#3E422B"
+      ],
+      [
+       900,
+       "#2A2E17"
+      ],
+      [
+       950,
+       "#1A1D06"
+      ]
+     ],
+     "neutral": [
+      [
+       0,
+       "#FFFFFF"
+      ],
+      [
+       50,
+       "#FAFAF8"
+      ],
+      [
+       100,
+       "#F2F3F1"
+      ],
+      [
+       200,
+       "#E4E5DF"
+      ],
+      [
+       300,
+       "#D2D3CD"
+      ],
+      [
+       400,
+       "#A1A29D"
+      ],
+      [
+       500,
+       "#747570"
+      ],
+      [
+       600,
+       "#555651"
+      ],
+      [
+       700,
+       "#3F403C"
+      ],
+      [
+       800,
+       "#2A2B26"
+      ],
+      [
+       900,
+       "#191A16"
+      ],
+      [
+       950,
+       "#0F100E"
+      ],
+      [
+       1000,
+       "#070706"
+      ]
+     ],
+     "error": [
+      [
+       50,
+       "#FFF4EF"
+      ],
+      [
+       100,
+       "#FFE5D9"
+      ],
+      [
+       200,
+       "#FFCAB4"
+      ],
+      [
+       300,
+       "#FFA383"
+      ],
+      [
+       400,
+       "#FF6E48"
+      ],
+      [
+       500,
+       "#D92D20"
+      ],
+      [
+       600,
+       "#B63C30"
+      ],
+      [
+       700,
+       "#912E26"
+      ],
+      [
+       800,
+       "#6F211B"
+      ],
+      [
+       900,
+       "#4E1511"
+      ],
+      [
+       950,
+       "#330B08"
+      ]
+     ],
+     "success": [
+      [
+       50,
+       "#E2FFEF"
+      ],
+      [
+       100,
+       "#B6FED7"
+      ],
+      [
+       200,
+       "#9CECC2"
+      ],
+      [
+       300,
+       "#7CD3A7"
+      ],
+      [
+       400,
+       "#58B789"
+      ],
+      [
+       500,
+       "#349C6E"
+      ],
+      [
+       600,
+       "#12875A"
+      ],
+      [
+       700,
+       "#006642"
+      ],
+      [
+       800,
+       "#004D30"
+      ],
+      [
+       900,
+       "#003520"
+      ],
+      [
+       950,
+       "#002112"
+      ]
+     ],
+     "warning": [
+      [
+       50,
+       "#FFF5E9"
+      ],
+      [
+       100,
+       "#FFE7CA"
+      ],
+      [
+       200,
+       "#FFCD95"
+      ],
+      [
+       300,
+       "#F9AB54"
+      ],
+      [
+       400,
+       "#DF8B31"
+      ],
+      [
+       500,
+       "#C26A00"
+      ],
+      [
+       600,
+       "#A05500"
+      ],
+      [
+       700,
+       "#814200"
+      ],
+      [
+       800,
+       "#623100"
+      ],
+      [
+       900,
+       "#452000"
+      ],
+      [
+       950,
+       "#2D1200"
+      ]
+     ]
+    },
+    "themes": {
+     "light": {
+      "background": [
+       "neutral.50",
+       "#FAFAF8"
+      ],
+      "surface": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceRaised": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceSunken": [
+       "neutral.100",
+       "#F2F3F1"
+      ],
+      "textPrimary": [
+       "neutral.900",
+       "#191A16"
+      ],
+      "textSecondary": [
+       "neutral.600",
+       "#555651"
+      ],
+      "textDisabled": [
+       "neutral.400",
+       "#A1A29D"
+      ],
+      "border": [
+       "neutral.200",
+       "#E4E5DF"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#747570"
+      ],
+      "primary": [
+       "primary.300",
+       "#B8CB00"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#0F100E"
+      ],
+      "primaryPressed": [
+       "primary.400",
+       "#9DAD00"
+      ],
+      "primaryText": [
+       "primary.600",
+       "#697233"
+      ],
+      "primaryContainer": [
+       "primary.100",
+       "#E8FF1A"
+      ],
+      "onPrimaryContainer": [
+       "primary.900",
+       "#2A2E17"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.600",
+       "#B63C30"
+      ],
+      "errorText": [
+       "error.500",
+       "#D92D20"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.700",
+       "#006642"
+      ],
+      "successText": [
+       "success.700",
+       "#006642"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#0F100E"
+      ],
+      "warningPressed": [
+       "warning.600",
+       "#A05500"
+      ],
+      "warningText": [
+       "warning.600",
+       "#A05500"
+      ],
+      "focusRing": [
+       "primary.500",
+       "#829014"
+      ],
+      "inverseSurface": [
+       "neutral.900",
+       "#191A16"
+      ],
+      "onInverseSurface": [
+       "neutral.50",
+       "#FAFAF8"
+      ],
+      "inversePrimary": [
+       "primary.100",
+       "#E8FF1A"
+      ]
+     },
+     "dark": {
+      "background": [
+       "neutral.950",
+       "#0F100E"
+      ],
+      "surface": [
+       "neutral.900",
+       "#191A16"
+      ],
+      "surfaceRaised": [
+       "neutral.800",
+       "#2A2B26"
+      ],
+      "surfaceSunken": [
+       "neutral.1000",
+       "#070706"
+      ],
+      "textPrimary": [
+       "neutral.50",
+       "#FAFAF8"
+      ],
+      "textSecondary": [
+       "neutral.300",
+       "#D2D3CD"
+      ],
+      "textDisabled": [
+       "neutral.600",
+       "#555651"
+      ],
+      "border": [
+       "neutral.700",
+       "#3F403C"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#747570"
+      ],
+      "primary": [
+       "primary.100",
+       "#E8FF1A"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#0F100E"
+      ],
+      "primaryPressed": [
+       "primary.50",
+       "#F3FFBB"
+      ],
+      "primaryText": [
+       "primary.100",
+       "#E8FF1A"
+      ],
+      "primaryContainer": [
+       "primary.900",
+       "#2A2E17"
+      ],
+      "onPrimaryContainer": [
+       "primary.100",
+       "#E8FF1A"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "errorText": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.500",
+       "#349C6E"
+      ],
+      "successText": [
+       "success.500",
+       "#349C6E"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#0F100E"
+      ],
+      "warningPressed": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "warningText": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "focusRing": [
+       "primary.100",
+       "#E8FF1A"
+      ],
+      "inverseSurface": [
+       "neutral.100",
+       "#F2F3F1"
+      ],
+      "onInverseSurface": [
+       "neutral.900",
+       "#191A16"
+      ],
+      "inversePrimary": [
+       "primary.600",
+       "#697233"
+      ]
+     }
+    },
+    "type": [
+     [
+      "hero",
+      68,
+      72,
+      700
+     ],
+     [
+      "display",
+      50,
+      56,
+      700
+     ],
+     [
+      "headline",
+      38,
+      44,
+      700
+     ],
+     [
+      "title",
+      28,
+      36,
+      600
+     ],
+     [
+      "subtitle",
+      22,
+      28,
+      400
+     ],
+     [
+      "body",
+      16,
+      24,
+      400
+     ],
+     [
+      "label",
+      16,
+      20,
+      600
+     ],
+     [
+      "caption",
+      12,
+      17,
+      400
+     ]
+    ]
+   }
+  },
+  {
+   "seed": {
+    "name": "Navy",
+    "feel": "precise",
+    "colors": {
+     "primary": "#0B1F44",
+     "neutral": "#2B2A2E"
+    },
+    "platform": "web",
+    "fonts": {
+     "display": {
+      "family": "Display",
+      "weight": 700
+     },
+     "body": {
+      "family": "Body",
+      "weight": 400
+     }
+    }
+   },
+   "expect": {
+    "palette": {
+     "primary": [
+      [
+       50,
+       "#F2F7FF"
+      ],
+      [
+       100,
+       "#E6EBF6"
+      ],
+      [
+       200,
+       "#CED8E8"
+      ],
+      [
+       300,
+       "#B1BED6"
+      ],
+      [
+       400,
+       "#91A2C0"
+      ],
+      [
+       500,
+       "#7387A9"
+      ],
+      [
+       600,
+       "#576C92"
+      ],
+      [
+       700,
+       "#3F557C"
+      ],
+      [
+       800,
+       "#293F66"
+      ],
+      [
+       900,
+       "#152A50"
+      ],
+      [
+       950,
+       "#0B1F44"
+      ]
+     ],
+     "neutral": [
+      [
+       0,
+       "#FFFFFF"
+      ],
+      [
+       50,
+       "#FAFAFC"
+      ],
+      [
+       100,
+       "#F2F2F4"
+      ],
+      [
+       200,
+       "#E5E4E9"
+      ],
+      [
+       300,
+       "#D3D2D7"
+      ],
+      [
+       400,
+       "#A2A1A6"
+      ],
+      [
+       500,
+       "#757478"
+      ],
+      [
+       600,
+       "#565459"
+      ],
+      [
+       700,
+       "#403F43"
+      ],
+      [
+       800,
+       "#2A292D"
+      ],
+      [
+       900,
+       "#1A191C"
+      ],
+      [
+       950,
+       "#0F0F10"
+      ],
+      [
+       1000,
+       "#070708"
+      ]
+     ],
+     "error": [
+      [
+       50,
+       "#FFF4EF"
+      ],
+      [
+       100,
+       "#FFE5D9"
+      ],
+      [
+       200,
+       "#FFCAB4"
+      ],
+      [
+       300,
+       "#FFA383"
+      ],
+      [
+       400,
+       "#FF6E48"
+      ],
+      [
+       500,
+       "#D92D20"
+      ],
+      [
+       600,
+       "#B63C30"
+      ],
+      [
+       700,
+       "#912E26"
+      ],
+      [
+       800,
+       "#6F211B"
+      ],
+      [
+       900,
+       "#4E1511"
+      ],
+      [
+       950,
+       "#330B08"
+      ]
+     ],
+     "success": [
+      [
+       50,
+       "#E2FFEF"
+      ],
+      [
+       100,
+       "#B6FED7"
+      ],
+      [
+       200,
+       "#9CECC2"
+      ],
+      [
+       300,
+       "#7CD3A7"
+      ],
+      [
+       400,
+       "#58B789"
+      ],
+      [
+       500,
+       "#349C6E"
+      ],
+      [
+       600,
+       "#12875A"
+      ],
+      [
+       700,
+       "#006642"
+      ],
+      [
+       800,
+       "#004D30"
+      ],
+      [
+       900,
+       "#003520"
+      ],
+      [
+       950,
+       "#002112"
+      ]
+     ],
+     "warning": [
+      [
+       50,
+       "#FFF5E9"
+      ],
+      [
+       100,
+       "#FFE7CA"
+      ],
+      [
+       200,
+       "#FFCD95"
+      ],
+      [
+       300,
+       "#F9AB54"
+      ],
+      [
+       400,
+       "#DF8B31"
+      ],
+      [
+       500,
+       "#C26A00"
+      ],
+      [
+       600,
+       "#A05500"
+      ],
+      [
+       700,
+       "#814200"
+      ],
+      [
+       800,
+       "#623100"
+      ],
+      [
+       900,
+       "#452000"
+      ],
+      [
+       950,
+       "#2D1200"
+      ]
+     ]
+    },
+    "themes": {
+     "light": {
+      "background": [
+       "neutral.50",
+       "#FAFAFC"
+      ],
+      "surface": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceRaised": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceSunken": [
+       "neutral.100",
+       "#F2F2F4"
+      ],
+      "textPrimary": [
+       "neutral.900",
+       "#1A191C"
+      ],
+      "textSecondary": [
+       "neutral.600",
+       "#565459"
+      ],
+      "textDisabled": [
+       "neutral.400",
+       "#A2A1A6"
+      ],
+      "border": [
+       "neutral.200",
+       "#E5E4E9"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#757478"
+      ],
+      "primary": [
+       "primary.950",
+       "#0B1F44"
+      ],
+      "onPrimary": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "primaryPressed": [
+       "primary.900",
+       "#152A50"
+      ],
+      "primaryText": [
+       "primary.950",
+       "#0B1F44"
+      ],
+      "primaryContainer": [
+       "primary.100",
+       "#E6EBF6"
+      ],
+      "onPrimaryContainer": [
+       "primary.900",
+       "#152A50"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.600",
+       "#B63C30"
+      ],
+      "errorText": [
+       "error.500",
+       "#D92D20"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.700",
+       "#006642"
+      ],
+      "successText": [
+       "success.700",
+       "#006642"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#0F0F10"
+      ],
+      "warningPressed": [
+       "warning.600",
+       "#A05500"
+      ],
+      "warningText": [
+       "warning.600",
+       "#A05500"
+      ],
+      "focusRing": [
+       "primary.950",
+       "#0B1F44"
+      ],
+      "inverseSurface": [
+       "neutral.900",
+       "#1A191C"
+      ],
+      "onInverseSurface": [
+       "neutral.50",
+       "#FAFAFC"
+      ],
+      "inversePrimary": [
+       "primary.500",
+       "#7387A9"
+      ]
+     },
+     "dark": {
+      "background": [
+       "neutral.950",
+       "#0F0F10"
+      ],
+      "surface": [
+       "neutral.900",
+       "#1A191C"
+      ],
+      "surfaceRaised": [
+       "neutral.800",
+       "#2A292D"
+      ],
+      "surfaceSunken": [
+       "neutral.1000",
+       "#070708"
+      ],
+      "textPrimary": [
+       "neutral.50",
+       "#FAFAFC"
+      ],
+      "textSecondary": [
+       "neutral.300",
+       "#D3D2D7"
+      ],
+      "textDisabled": [
+       "neutral.600",
+       "#565459"
+      ],
+      "border": [
+       "neutral.700",
+       "#403F43"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#757478"
+      ],
+      "primary": [
+       "primary.800",
+       "#293F66"
+      ],
+      "onPrimary": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "primaryPressed": [
+       "primary.700",
+       "#3F557C"
+      ],
+      "primaryText": [
+       "primary.500",
+       "#7387A9"
+      ],
+      "primaryContainer": [
+       "primary.900",
+       "#152A50"
+      ],
+      "onPrimaryContainer": [
+       "primary.100",
+       "#E6EBF6"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "errorText": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.500",
+       "#349C6E"
+      ],
+      "successText": [
+       "success.500",
+       "#349C6E"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#0F0F10"
+      ],
+      "warningPressed": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "warningText": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "focusRing": [
+       "primary.600",
+       "#576C92"
+      ],
+      "inverseSurface": [
+       "neutral.100",
+       "#F2F2F4"
+      ],
+      "onInverseSurface": [
+       "neutral.900",
+       "#1A191C"
+      ],
+      "inversePrimary": [
+       "primary.950",
+       "#0B1F44"
+      ]
+     }
+    },
+    "type": [
+     [
+      "hero",
+      40,
+      42,
+      700
+     ],
+     [
+      "display",
+      34,
+      36,
+      700
+     ],
+     [
+      "headline",
+      28,
+      32,
+      700
+     ],
+     [
+      "title",
+      24,
+      32,
+      600
+     ],
+     [
+      "subtitle",
+      19,
+      24,
+      400
+     ],
+     [
+      "body",
+      16,
+      24,
+      400
+     ],
+     [
+      "label",
+      16,
+      20,
+      600
+     ],
+     [
+      "caption",
+      13,
+      18,
+      400
+     ]
+    ]
+   }
+  },
+  {
+   "seed": {
+    "name": "Chocolate",
+    "feel": "playful",
+    "colors": {
+     "primary": "#5C3A21"
+    },
+    "accents": {
+     "butter": "#F3D27A",
+     "tangerine": "#F28C28",
+     "darkRoast": "#3A1E10"
+    },
+    "platform": "web",
+    "fonts": {
+     "display": {
+      "family": "Display",
+      "weight": 700
+     },
+     "body": {
+      "family": "Body",
+      "weight": 400
+     }
+    }
+   },
+   "expect": {
+    "palette": {
+     "primary": [
+      [
+       50,
+       "#FFF5E9"
+      ],
+      [
+       100,
+       "#F8E8D6"
+      ],
+      [
+       200,
+       "#E8D4BF"
+      ],
+      [
+       300,
+       "#D1B9A0"
+      ],
+      [
+       400,
+       "#B89C81"
+      ],
+      [
+       500,
+       "#9F7F64"
+      ],
+      [
+       600,
+       "#856449"
+      ],
+      [
+       700,
+       "#6F4D32"
+      ],
+      [
+       800,
+       "#5C3A21"
+      ],
+      [
+       900,
+       "#42220A"
+      ],
+      [
+       950,
+       "#2E1200"
+      ]
+     ],
+     "butter": [
+      [
+       50,
+       "#FFF6E0"
+      ],
+      [
+       100,
+       "#FFEAB2"
+      ],
+      [
+       200,
+       "#F3D27A"
+      ],
+      [
+       300,
+       "#DABA64"
+      ],
+      [
+       400,
+       "#BC9E50"
+      ],
+      [
+       500,
+       "#9C8342"
+      ],
+      [
+       600,
+       "#7C6A3B"
+      ],
+      [
+       700,
+       "#605437"
+      ],
+      [
+       800,
+       "#443F34"
+      ],
+      [
+       900,
+       "#302B20"
+      ],
+      [
+       950,
+       "#1F1A0F"
+      ]
+     ],
+     "tangerine": [
+      [
+       50,
+       "#FFF5E9"
+      ],
+      [
+       100,
+       "#FFE7CB"
+      ],
+      [
+       200,
+       "#FFCD99"
+      ],
+      [
+       300,
+       "#FFA750"
+      ],
+      [
+       400,
+       "#F28C28"
+      ],
+      [
+       500,
+       "#C66B00"
+      ],
+      [
+       600,
+       "#A15500"
+      ],
+      [
+       700,
+       "#814200"
+      ],
+      [
+       800,
+       "#623001"
+      ],
+      [
+       900,
+       "#40230E"
+      ],
+      [
+       950,
+       "#25170D"
+      ]
+     ],
+     "darkRoast": [
+      [
+       50,
+       "#FBF6F1"
+      ],
+      [
+       100,
+       "#F1EAE3"
+      ],
+      [
+       200,
+       "#E1D5CB"
+      ],
+      [
+       300,
+       "#CBBAAD"
+      ],
+      [
+       400,
+       "#B29D8D"
+      ],
+      [
+       500,
+       "#99816F"
+      ],
+      [
+       600,
+       "#816554"
+      ],
+      [
+       700,
+       "#6B4E3D"
+      ],
+      [
+       800,
+       "#553828"
+      ],
+      [
+       900,
+       "#3A1E10"
+      ],
+      [
+       950,
+       "#2D1205"
+      ]
+     ],
+     "neutral": [
+      [
+       0,
+       "#FFFFFF"
+      ],
+      [
+       50,
+       "#FCFAF8"
+      ],
+      [
+       100,
+       "#F4F2F1"
+      ],
+      [
+       200,
+       "#E9E3E0"
+      ],
+      [
+       300,
+       "#D7D1CE"
+      ],
+      [
+       400,
+       "#A6A09D"
+      ],
+      [
+       500,
+       "#787370"
+      ],
+      [
+       600,
+       "#595451"
+      ],
+      [
+       700,
+       "#433F3C"
+      ],
+      [
+       800,
+       "#2D2926"
+      ],
+      [
+       900,
+       "#1C1916"
+      ],
+      [
+       950,
+       "#100F0E"
+      ],
+      [
+       1000,
+       "#080706"
+      ]
+     ],
+     "error": [
+      [
+       50,
+       "#FFF4EF"
+      ],
+      [
+       100,
+       "#FFE5D9"
+      ],
+      [
+       200,
+       "#FFCAB4"
+      ],
+      [
+       300,
+       "#FFA383"
+      ],
+      [
+       400,
+       "#FF6E48"
+      ],
+      [
+       500,
+       "#D92D20"
+      ],
+      [
+       600,
+       "#B63C30"
+      ],
+      [
+       700,
+       "#912E26"
+      ],
+      [
+       800,
+       "#6F211B"
+      ],
+      [
+       900,
+       "#4E1511"
+      ],
+      [
+       950,
+       "#330B08"
+      ]
+     ],
+     "success": [
+      [
+       50,
+       "#E2FFEF"
+      ],
+      [
+       100,
+       "#B6FED7"
+      ],
+      [
+       200,
+       "#9CECC2"
+      ],
+      [
+       300,
+       "#7CD3A7"
+      ],
+      [
+       400,
+       "#58B789"
+      ],
+      [
+       500,
+       "#349C6E"
+      ],
+      [
+       600,
+       "#12875A"
+      ],
+      [
+       700,
+       "#006642"
+      ],
+      [
+       800,
+       "#004D30"
+      ],
+      [
+       900,
+       "#003520"
+      ],
+      [
+       950,
+       "#002112"
+      ]
+     ],
+     "warning": [
+      [
+       50,
+       "#FFF5E9"
+      ],
+      [
+       100,
+       "#FFE7CA"
+      ],
+      [
+       200,
+       "#FFCD95"
+      ],
+      [
+       300,
+       "#F9AB54"
+      ],
+      [
+       400,
+       "#DF8B31"
+      ],
+      [
+       500,
+       "#C26A00"
+      ],
+      [
+       600,
+       "#A05500"
+      ],
+      [
+       700,
+       "#814200"
+      ],
+      [
+       800,
+       "#623100"
+      ],
+      [
+       900,
+       "#452000"
+      ],
+      [
+       950,
+       "#2D1200"
+      ]
+     ]
+    },
+    "themes": {
+     "light": {
+      "background": [
+       "neutral.50",
+       "#FCFAF8"
+      ],
+      "surface": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceRaised": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceSunken": [
+       "neutral.100",
+       "#F4F2F1"
+      ],
+      "textPrimary": [
+       "neutral.900",
+       "#1C1916"
+      ],
+      "textSecondary": [
+       "neutral.600",
+       "#595451"
+      ],
+      "textDisabled": [
+       "neutral.400",
+       "#A6A09D"
+      ],
+      "border": [
+       "neutral.200",
+       "#E9E3E0"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#787370"
+      ],
+      "primary": [
+       "primary.800",
+       "#5C3A21"
+      ],
+      "onPrimary": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "primaryPressed": [
+       "primary.900",
+       "#42220A"
+      ],
+      "primaryText": [
+       "primary.800",
+       "#5C3A21"
+      ],
+      "primaryContainer": [
+       "primary.100",
+       "#F8E8D6"
+      ],
+      "onPrimaryContainer": [
+       "primary.900",
+       "#42220A"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.600",
+       "#B63C30"
+      ],
+      "errorText": [
+       "error.500",
+       "#D92D20"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.700",
+       "#006642"
+      ],
+      "successText": [
+       "success.700",
+       "#006642"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "warningPressed": [
+       "warning.600",
+       "#A05500"
+      ],
+      "warningText": [
+       "warning.600",
+       "#A05500"
+      ],
+      "focusRing": [
+       "primary.800",
+       "#5C3A21"
+      ],
+      "inverseSurface": [
+       "neutral.900",
+       "#1C1916"
+      ],
+      "onInverseSurface": [
+       "neutral.50",
+       "#FCFAF8"
+      ],
+      "inversePrimary": [
+       "primary.500",
+       "#9F7F64"
+      ],
+      "butter": [
+       "butter.200",
+       "#F3D27A"
+      ],
+      "onButter": [
+       "butter.700",
+       "#605437"
+      ],
+      "tangerine": [
+       "tangerine.400",
+       "#F28C28"
+      ],
+      "onTangerine": [
+       "tangerine.900",
+       "#40230E"
+      ],
+      "darkRoast": [
+       "darkRoast.900",
+       "#3A1E10"
+      ],
+      "onDarkRoast": [
+       "darkRoast.300",
+       "#CBBAAD"
+      ]
+     },
+     "dark": {
+      "background": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "surface": [
+       "neutral.900",
+       "#1C1916"
+      ],
+      "surfaceRaised": [
+       "neutral.800",
+       "#2D2926"
+      ],
+      "surfaceSunken": [
+       "neutral.1000",
+       "#080706"
+      ],
+      "textPrimary": [
+       "neutral.50",
+       "#FCFAF8"
+      ],
+      "textSecondary": [
+       "neutral.300",
+       "#D7D1CE"
+      ],
+      "textDisabled": [
+       "neutral.600",
+       "#595451"
+      ],
+      "border": [
+       "neutral.700",
+       "#433F3C"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#787370"
+      ],
+      "primary": [
+       "primary.800",
+       "#5C3A21"
+      ],
+      "onPrimary": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "primaryPressed": [
+       "primary.700",
+       "#6F4D32"
+      ],
+      "primaryText": [
+       "primary.500",
+       "#9F7F64"
+      ],
+      "primaryContainer": [
+       "primary.900",
+       "#42220A"
+      ],
+      "onPrimaryContainer": [
+       "primary.100",
+       "#F8E8D6"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "errorText": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.500",
+       "#349C6E"
+      ],
+      "successText": [
+       "success.500",
+       "#349C6E"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "warningPressed": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "warningText": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "focusRing": [
+       "primary.600",
+       "#856449"
+      ],
+      "inverseSurface": [
+       "neutral.100",
+       "#F4F2F1"
+      ],
+      "onInverseSurface": [
+       "neutral.900",
+       "#1C1916"
+      ],
+      "inversePrimary": [
+       "primary.800",
+       "#5C3A21"
+      ],
+      "butter": [
+       "butter.200",
+       "#F3D27A"
+      ],
+      "onButter": [
+       "butter.700",
+       "#605437"
+      ],
+      "tangerine": [
+       "tangerine.400",
+       "#F28C28"
+      ],
+      "onTangerine": [
+       "tangerine.900",
+       "#40230E"
+      ],
+      "darkRoast": [
+       "darkRoast.900",
+       "#3A1E10"
+      ],
+      "onDarkRoast": [
+       "darkRoast.300",
+       "#CBBAAD"
+      ]
+     }
+    },
+    "type": [
+     [
+      "hero",
+      48,
+      52,
+      700
+     ],
+     [
+      "display",
+      40,
+      44,
+      700
+     ],
+     [
+      "headline",
+      32,
+      36,
+      700
+     ],
+     [
+      "title",
+      24,
+      32,
+      600
+     ],
+     [
+      "subtitle",
+      20,
+      24,
+      400
+     ],
+     [
+      "body",
+      16,
+      24,
+      400
+     ],
+     [
+      "label",
+      16,
+      20,
+      600
+     ],
+     [
+      "caption",
+      13,
+      18,
+      400
+     ]
+    ]
+   }
+  },
+  {
+   "seed": {
+    "name": "Rust, no shift",
+    "feel": "editorial",
+    "colors": {
+     "primary": "#C0612B"
+    },
+    "hueShift": false,
+    "platform": "web",
+    "fonts": {
+     "display": {
+      "family": "Display",
+      "weight": 700
+     },
+     "body": {
+      "family": "Body",
+      "weight": 400
+     }
+    }
+   },
+   "expect": {
+    "palette": {
+     "primary": [
+      [
+       50,
+       "#FFF4EF"
+      ],
+      [
+       100,
+       "#FFE5D9"
+      ],
+      [
+       200,
+       "#FFCAB1"
+      ],
+      [
+       300,
+       "#FFA476"
+      ],
+      [
+       400,
+       "#E58552"
+      ],
+      [
+       500,
+       "#C0612B"
+      ],
+      [
+       600,
+       "#A94D13"
+      ],
+      [
+       700,
+       "#8A3A00"
+      ],
+      [
+       800,
+       "#692A00"
+      ],
+      [
+       900,
+       "#4A1B00"
+      ],
+      [
+       950,
+       "#300F00"
+      ]
+     ],
+     "neutral": [
+      [
+       0,
+       "#FFFFFF"
+      ],
+      [
+       50,
+       "#FCF9F8"
+      ],
+      [
+       100,
+       "#F4F2F1"
+      ],
+      [
+       200,
+       "#E9E3E0"
+      ],
+      [
+       300,
+       "#D7D1CE"
+      ],
+      [
+       400,
+       "#A6A09D"
+      ],
+      [
+       500,
+       "#797370"
+      ],
+      [
+       600,
+       "#595451"
+      ],
+      [
+       700,
+       "#443F3C"
+      ],
+      [
+       800,
+       "#2E2927"
+      ],
+      [
+       900,
+       "#1D1816"
+      ],
+      [
+       950,
+       "#100F0E"
+      ],
+      [
+       1000,
+       "#080706"
+      ]
+     ],
+     "error": [
+      [
+       50,
+       "#FFF4F2"
+      ],
+      [
+       100,
+       "#FFE4E0"
+      ],
+      [
+       200,
+       "#FFC8BF"
+      ],
+      [
+       300,
+       "#FFA192"
+      ],
+      [
+       400,
+       "#FF6C5A"
+      ],
+      [
+       500,
+       "#D92D20"
+      ],
+      [
+       600,
+       "#B63D2F"
+      ],
+      [
+       700,
+       "#912F24"
+      ],
+      [
+       800,
+       "#6F2219"
+      ],
+      [
+       900,
+       "#4E150F"
+      ],
+      [
+       950,
+       "#330B07"
+      ]
+     ],
+     "success": [
+      [
+       50,
+       "#E2FFEF"
+      ],
+      [
+       100,
+       "#B6FED7"
+      ],
+      [
+       200,
+       "#9CECC2"
+      ],
+      [
+       300,
+       "#7CD3A7"
+      ],
+      [
+       400,
+       "#58B789"
+      ],
+      [
+       500,
+       "#349C6E"
+      ],
+      [
+       600,
+       "#12875A"
+      ],
+      [
+       700,
+       "#006642"
+      ],
+      [
+       800,
+       "#004D30"
+      ],
+      [
+       900,
+       "#003520"
+      ],
+      [
+       950,
+       "#002112"
+      ]
+     ],
+     "warning": [
+      [
+       50,
+       "#FFF5ED"
+      ],
+      [
+       100,
+       "#FFE6D3"
+      ],
+      [
+       200,
+       "#FFCCA5"
+      ],
+      [
+       300,
+       "#FEA75D"
+      ],
+      [
+       400,
+       "#E28938"
+      ],
+      [
+       500,
+       "#C26A00"
+      ],
+      [
+       600,
+       "#A05600"
+      ],
+      [
+       700,
+       "#804400"
+      ],
+      [
+       800,
+       "#613200"
+      ],
+      [
+       900,
+       "#442100"
+      ],
+      [
+       950,
+       "#2C1300"
+      ]
+     ]
+    },
+    "themes": {
+     "light": {
+      "background": [
+       "neutral.50",
+       "#FCF9F8"
+      ],
+      "surface": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceRaised": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceSunken": [
+       "neutral.100",
+       "#F4F2F1"
+      ],
+      "textPrimary": [
+       "neutral.900",
+       "#1D1816"
+      ],
+      "textSecondary": [
+       "neutral.600",
+       "#595451"
+      ],
+      "textDisabled": [
+       "neutral.400",
+       "#A6A09D"
+      ],
+      "border": [
+       "neutral.200",
+       "#E9E3E0"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#797370"
+      ],
+      "primary": [
+       "primary.500",
+       "#C0612B"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "primaryPressed": [
+       "primary.600",
+       "#A94D13"
+      ],
+      "primaryText": [
+       "primary.600",
+       "#A94D13"
+      ],
+      "primaryContainer": [
+       "primary.100",
+       "#FFE5D9"
+      ],
+      "onPrimaryContainer": [
+       "primary.900",
+       "#4A1B00"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.600",
+       "#B63D2F"
+      ],
+      "errorText": [
+       "error.500",
+       "#D92D20"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.700",
+       "#006642"
+      ],
+      "successText": [
+       "success.700",
+       "#006642"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "warningPressed": [
+       "warning.600",
+       "#A05600"
+      ],
+      "warningText": [
+       "warning.600",
+       "#A05600"
+      ],
+      "focusRing": [
+       "primary.500",
+       "#C0612B"
+      ],
+      "inverseSurface": [
+       "neutral.900",
+       "#1D1816"
+      ],
+      "onInverseSurface": [
+       "neutral.50",
+       "#FCF9F8"
+      ],
+      "inversePrimary": [
+       "primary.400",
+       "#E58552"
+      ]
+     },
+     "dark": {
+      "background": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "surface": [
+       "neutral.900",
+       "#1D1816"
+      ],
+      "surfaceRaised": [
+       "neutral.800",
+       "#2E2927"
+      ],
+      "surfaceSunken": [
+       "neutral.1000",
+       "#080706"
+      ],
+      "textPrimary": [
+       "neutral.50",
+       "#FCF9F8"
+      ],
+      "textSecondary": [
+       "neutral.300",
+       "#D7D1CE"
+      ],
+      "textDisabled": [
+       "neutral.600",
+       "#595451"
+      ],
+      "border": [
+       "neutral.700",
+       "#443F3C"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#797370"
+      ],
+      "primary": [
+       "primary.500",
+       "#C0612B"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "primaryPressed": [
+       "primary.400",
+       "#E58552"
+      ],
+      "primaryText": [
+       "primary.400",
+       "#E58552"
+      ],
+      "primaryContainer": [
+       "primary.900",
+       "#4A1B00"
+      ],
+      "onPrimaryContainer": [
+       "primary.100",
+       "#FFE5D9"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.400",
+       "#FF6C5A"
+      ],
+      "errorText": [
+       "error.400",
+       "#FF6C5A"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.500",
+       "#349C6E"
+      ],
+      "successText": [
+       "success.500",
+       "#349C6E"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#100F0E"
+      ],
+      "warningPressed": [
+       "warning.400",
+       "#E28938"
+      ],
+      "warningText": [
+       "warning.400",
+       "#E28938"
+      ],
+      "focusRing": [
+       "primary.500",
+       "#C0612B"
+      ],
+      "inverseSurface": [
+       "neutral.100",
+       "#F4F2F1"
+      ],
+      "onInverseSurface": [
+       "neutral.900",
+       "#1D1816"
+      ],
+      "inversePrimary": [
+       "primary.600",
+       "#A94D13"
+      ]
+     }
+    },
+    "type": [
+     [
+      "hero",
+      68,
+      72,
+      700
+     ],
+     [
+      "display",
+      50,
+      56,
+      700
+     ],
+     [
+      "headline",
+      38,
+      44,
+      700
+     ],
+     [
+      "title",
+      28,
+      36,
+      600
+     ],
+     [
+      "subtitle",
+      22,
+      28,
+      400
+     ],
+     [
+      "body",
+      16,
+      24,
+      400
+     ],
+     [
+      "label",
+      16,
+      20,
+      600
+     ],
+     [
+      "caption",
+      12,
+      17,
+      400
+     ]
+    ]
+   }
+  },
+  {
+   "seed": {
+    "name": "Grey",
+    "feel": "calm",
+    "colors": {
+     "primary": "#C8C8C8"
+    },
+    "platform": "web",
+    "fonts": {
+     "display": {
+      "family": "Display",
+      "weight": 700
+     },
+     "body": {
+      "family": "Body",
+      "weight": 400
+     }
+    }
+   },
+   "expect": {
+    "palette": {
+     "primary": [
+      [
+       50,
+       "#F7F7F7"
+      ],
+      [
+       100,
+       "#EBEBEB"
+      ],
+      [
+       200,
+       "#D7D7D7"
+      ],
+      [
+       300,
+       "#C8C8C8"
+      ],
+      [
+       400,
+       "#A1A1A1"
+      ],
+      [
+       500,
+       "#868686"
+      ],
+      [
+       600,
+       "#6C6C6C"
+      ],
+      [
+       700,
+       "#555555"
+      ],
+      [
+       800,
+       "#404040"
+      ],
+      [
+       900,
+       "#2B2B2B"
+      ],
+      [
+       950,
+       "#1B1B1B"
+      ]
+     ],
+     "neutral": [
+      [
+       0,
+       "#FFFFFF"
+      ],
+      [
+       50,
+       "#FAFAFA"
+      ],
+      [
+       100,
+       "#F2F2F2"
+      ],
+      [
+       200,
+       "#E4E4E4"
+      ],
+      [
+       300,
+       "#D2D2D2"
+      ],
+      [
+       400,
+       "#A1A1A1"
+      ],
+      [
+       500,
+       "#747474"
+      ],
+      [
+       600,
+       "#555555"
+      ],
+      [
+       700,
+       "#404040"
+      ],
+      [
+       800,
+       "#2A2A2A"
+      ],
+      [
+       900,
+       "#191919"
+      ],
+      [
+       950,
+       "#0F0F0F"
+      ],
+      [
+       1000,
+       "#070707"
+      ]
+     ],
+     "error": [
+      [
+       50,
+       "#FFF4EF"
+      ],
+      [
+       100,
+       "#FFE5D9"
+      ],
+      [
+       200,
+       "#FFCAB4"
+      ],
+      [
+       300,
+       "#FFA383"
+      ],
+      [
+       400,
+       "#FF6E48"
+      ],
+      [
+       500,
+       "#D92D20"
+      ],
+      [
+       600,
+       "#B63C30"
+      ],
+      [
+       700,
+       "#912E26"
+      ],
+      [
+       800,
+       "#6F211B"
+      ],
+      [
+       900,
+       "#4E1511"
+      ],
+      [
+       950,
+       "#330B08"
+      ]
+     ],
+     "success": [
+      [
+       50,
+       "#E2FFEF"
+      ],
+      [
+       100,
+       "#B6FED7"
+      ],
+      [
+       200,
+       "#9CECC2"
+      ],
+      [
+       300,
+       "#7CD3A7"
+      ],
+      [
+       400,
+       "#58B789"
+      ],
+      [
+       500,
+       "#349C6E"
+      ],
+      [
+       600,
+       "#12875A"
+      ],
+      [
+       700,
+       "#006642"
+      ],
+      [
+       800,
+       "#004D30"
+      ],
+      [
+       900,
+       "#003520"
+      ],
+      [
+       950,
+       "#002112"
+      ]
+     ],
+     "warning": [
+      [
+       50,
+       "#FFF5E9"
+      ],
+      [
+       100,
+       "#FFE7CA"
+      ],
+      [
+       200,
+       "#FFCD95"
+      ],
+      [
+       300,
+       "#F9AB54"
+      ],
+      [
+       400,
+       "#DF8B31"
+      ],
+      [
+       500,
+       "#C26A00"
+      ],
+      [
+       600,
+       "#A05500"
+      ],
+      [
+       700,
+       "#814200"
+      ],
+      [
+       800,
+       "#623100"
+      ],
+      [
+       900,
+       "#452000"
+      ],
+      [
+       950,
+       "#2D1200"
+      ]
+     ]
+    },
+    "themes": {
+     "light": {
+      "background": [
+       "neutral.50",
+       "#FAFAFA"
+      ],
+      "surface": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceRaised": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "surfaceSunken": [
+       "neutral.100",
+       "#F2F2F2"
+      ],
+      "textPrimary": [
+       "neutral.900",
+       "#191919"
+      ],
+      "textSecondary": [
+       "neutral.600",
+       "#555555"
+      ],
+      "textDisabled": [
+       "neutral.400",
+       "#A1A1A1"
+      ],
+      "border": [
+       "neutral.200",
+       "#E4E4E4"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#747474"
+      ],
+      "primary": [
+       "primary.300",
+       "#C8C8C8"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#0F0F0F"
+      ],
+      "primaryPressed": [
+       "primary.400",
+       "#A1A1A1"
+      ],
+      "primaryText": [
+       "primary.600",
+       "#6C6C6C"
+      ],
+      "primaryContainer": [
+       "primary.100",
+       "#EBEBEB"
+      ],
+      "onPrimaryContainer": [
+       "primary.900",
+       "#2B2B2B"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.600",
+       "#B63C30"
+      ],
+      "errorText": [
+       "error.500",
+       "#D92D20"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.700",
+       "#006642"
+      ],
+      "successText": [
+       "success.700",
+       "#006642"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#0F0F0F"
+      ],
+      "warningPressed": [
+       "warning.600",
+       "#A05500"
+      ],
+      "warningText": [
+       "warning.600",
+       "#A05500"
+      ],
+      "focusRing": [
+       "primary.500",
+       "#868686"
+      ],
+      "inverseSurface": [
+       "neutral.900",
+       "#191919"
+      ],
+      "onInverseSurface": [
+       "neutral.50",
+       "#FAFAFA"
+      ],
+      "inversePrimary": [
+       "primary.300",
+       "#C8C8C8"
+      ]
+     },
+     "dark": {
+      "background": [
+       "neutral.950",
+       "#0F0F0F"
+      ],
+      "surface": [
+       "neutral.900",
+       "#191919"
+      ],
+      "surfaceRaised": [
+       "neutral.800",
+       "#2A2A2A"
+      ],
+      "surfaceSunken": [
+       "neutral.1000",
+       "#070707"
+      ],
+      "textPrimary": [
+       "neutral.50",
+       "#FAFAFA"
+      ],
+      "textSecondary": [
+       "neutral.300",
+       "#D2D2D2"
+      ],
+      "textDisabled": [
+       "neutral.600",
+       "#555555"
+      ],
+      "border": [
+       "neutral.700",
+       "#404040"
+      ],
+      "borderStrong": [
+       "neutral.500",
+       "#747474"
+      ],
+      "primary": [
+       "primary.300",
+       "#C8C8C8"
+      ],
+      "onPrimary": [
+       "neutral.950",
+       "#0F0F0F"
+      ],
+      "primaryPressed": [
+       "primary.200",
+       "#D7D7D7"
+      ],
+      "primaryText": [
+       "primary.300",
+       "#C8C8C8"
+      ],
+      "primaryContainer": [
+       "primary.900",
+       "#2B2B2B"
+      ],
+      "onPrimaryContainer": [
+       "primary.100",
+       "#EBEBEB"
+      ],
+      "error": [
+       "error.500",
+       "#D92D20"
+      ],
+      "onError": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "errorPressed": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "errorText": [
+       "error.400",
+       "#FF6E48"
+      ],
+      "success": [
+       "success.600",
+       "#12875A"
+      ],
+      "onSuccess": [
+       "neutral.0",
+       "#FFFFFF"
+      ],
+      "successPressed": [
+       "success.500",
+       "#349C6E"
+      ],
+      "successText": [
+       "success.500",
+       "#349C6E"
+      ],
+      "warning": [
+       "warning.500",
+       "#C26A00"
+      ],
+      "onWarning": [
+       "neutral.950",
+       "#0F0F0F"
+      ],
+      "warningPressed": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "warningText": [
+       "warning.400",
+       "#DF8B31"
+      ],
+      "focusRing": [
+       "primary.300",
+       "#C8C8C8"
+      ],
+      "inverseSurface": [
+       "neutral.100",
+       "#F2F2F2"
+      ],
+      "onInverseSurface": [
+       "neutral.900",
+       "#191919"
+      ],
+      "inversePrimary": [
+       "primary.600",
+       "#6C6C6C"
+      ]
+     }
+    },
+    "type": [
+     [
+      "hero",
+      40,
+      42,
+      700
+     ],
+     [
+      "display",
+      34,
+      36,
+      700
+     ],
+     [
+      "headline",
+      28,
+      32,
+      700
+     ],
+     [
+      "title",
+      24,
+      32,
+      600
+     ],
+     [
+      "subtitle",
+      19,
+      24,
+      400
+     ],
+     [
+      "body",
+      16,
+      24,
+      400
+     ],
+     [
+      "label",
+      16,
+      20,
+      600
+     ],
+     [
+      "caption",
+      13,
+      18,
+      400
+     ]
+    ]
+   }
+  }
+ ]
+}

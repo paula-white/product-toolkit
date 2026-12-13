@@ -6,7 +6,23 @@ Most design system tools assume you start with a system. This skill is for produ
 
 The skill finds the decisions your product has already made, asks you about the ones that conflict, writes down what you approve, and keeps AI building to it.
 
-## What it does
+## Start from nothing
+
+No code yet? Give it a colour or two, and fonts if you have them:
+
+```json
+{ "name": "Sample", "platform": "ios", "feel": "balanced",
+  "colors": { "primary": "#FF6B5B", "neutral": "#1C1B22" },
+  "fonts": { "display": "DM Serif Display", "body": "Inter" } }
+```
+
+It builds the rest on established practice (Apple's HIG, Material 3, WCAG 2.2): colour ramps, light and dark themes where every text pair passes contrast, a type scale, spacing, radii, elevation, opacity and motion. You get tokens for CSS, SwiftUI and the W3C token format, plus a page to judge it on: every foundation, live components and a sample screen, in light and dark. Change the seed, re-run, look again. That's the first round of Figma work, done in minutes.
+
+When a brand colour can't do a job (neon yellow as text on white, navy on black), the system uses the nearest step of the same colour that can, and tells you.
+
+![A design system created from two colours: components in light and dark](examples/create.png)
+
+## Start from code
 
 1. **Discover.** Reads the codebase and inventories every colour, type size, spacing value, corner radius, shadow, opacity and animation, with the file and line for each. It finds the tokens you already have and measures how much they're actually used. Read-only.
 2. **Review.** Claude turns the inventory into a proposed system: scales taken from what the product already uses most, plus the places that are deliberately outside the system. You decide; nothing is applied until you agree.
@@ -39,14 +55,18 @@ git clone https://github.com/paula-white/product-toolkit.git
 ln -s "$PWD/product-toolkit/skills/design-system" ~/.claude/skills/design-system
 ```
 
-Then ask Claude Code something like *"extract the design system from this app"*, or *"audit my changes against the design system"*.
+Then ask Claude Code something like *"start a design system: our colour is #FF6B5B"*, *"extract the design system from this app"*, or *"audit my changes against the design system"*.
 
 Requirements: Python 3 and git. No other dependencies.
 
 ## Run it directly
 
 ```bash
-# Inventory + docs page (read-only)
+# Create from a seed (no code needed)
+python3 scripts/ds_create.py templates/seed.json --out ds-new
+cd ds-new && python3 -m http.server 4400
+
+# Inventory + docs page from code (read-only)
 python3 scripts/ds_swift.py extract path/to/app --out ds-out --brand brand.json
 cd ds-out && python3 -m http.server 4400
 
@@ -58,18 +78,20 @@ python3 scripts/ds_swift.py audit path/to/app --tokens path/to/app/design-system
 
 ## Supported
 
-| Framework | Status |
-|---|---|
-| SwiftUI | Supported |
-| React / CSS | Planned |
+| | Create (from a seed) | Extract and audit (from code) |
+|---|---|---|
+| SwiftUI | `Tokens.swift` | Supported |
+| CSS / web | `tokens.css` | Planned |
+| Any tool | `tokens.json` (W3C design tokens) | |
 
 ## Folder
 
 ```
 SKILL.md            Instructions Claude follows
 references/         How to judge drift versus deliberate choices
+scripts/ds_create.py Builds a system from a seed (no code needed)
 scripts/ds_swift.py Scanner, docs page generator and audit
-templates/          design-system.json, DESIGN-SYSTEM.md, brand.json to start from
+templates/          seed.json, design-system.json, DESIGN-SYSTEM.md, brand.json to start from
 examples/           Output generated from the sample app
 tests/              Tests and the fictional sample app
 ```
@@ -77,4 +99,5 @@ tests/              Tests and the fictional sample app
 ## Limits
 
 - The scanner uses pattern matching, not a Swift compiler. It can miss values built in unusual ways; Claude spot-checks findings before reporting them.
+- Created components are HTML stand-ins built from the tokens, for judging the system; they aren't production components.
 - The docs page shows values, not rendered native components. Spring animations are approximated in the browser.

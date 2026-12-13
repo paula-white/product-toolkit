@@ -1,13 +1,49 @@
 ---
 name: design-system
-description: Derive a design system from an existing codebase instead of starting from a blank one, then keep new code in line with it. Use when the user asks to extract, document, audit or tidy a product's colours, type, spacing, radii, shadows, opacity or motion, asks "what's our design system", or wants new code checked for hardcoded values. SwiftUI is supported today; for other frameworks say so and fall back to manual review.
+description: Create a design system from a few values (a hex or two, fonts, platform) before any code or Figma exists, or derive one from an existing codebase, then keep new code in line with it. Use when the user wants to start a design system, brand foundations, colour palette, type scale or tokens from scratch; asks to extract, document, audit or tidy a product's colours, type, spacing, radii, shadows, opacity or motion; asks "what's our design system"; or wants new code checked for hardcoded values. Code extraction supports SwiftUI today; creation outputs CSS, SwiftUI and W3C design tokens.
 ---
 
 # Design system
 
 A design system built from the product, not the other way round. Code is the source of truth. The person decides what becomes the system; this skill finds the evidence and keeps it honest.
 
-## The four phases
+Two ways in:
+- **No code yet** (or a new product, or a rebrand): start at **0. Create**. A few values in, a whole system out, with a page to judge it on. This replaces the first round of Figma work: foundations, components and a sample screen, in light and dark.
+- **Code already exists**: start at **1. Extract**.
+
+## 0. Create (from a few values)
+
+Ask only for what you can't sensibly default, in one short message. Required: **one brand colour (hex)**. Worth asking: a second brand colour, a neutral or background they love, fonts, platform (iOS, web, Android), and a feel (calm, balanced, bold, editorial, playful, precise). If the user gives a logo, a screenshot or a reference site, read the colours and type from it and say what you took. Anything they don't answer gets a default; say which.
+
+Write `seed.json` (start from `templates/seed.json`) in a scratch or design folder, not in product code, then:
+
+```bash
+python3 <skill dir>/scripts/ds_create.py seed.json --out <dir>
+cd <dir> && python3 -m http.server 4400
+```
+
+It builds, using `references/best-practices.md`:
+- **Colour:** an 11-step ramp per brand colour in OKLCH (the exact seed is one of the steps), a neutral ramp tinted by the brand, error/success/warning ramps, and semantic jobs for light and dark (`background`, `surface`, `textPrimary`, `textSecondary`, `borderStrong`, `primary`/`onPrimary`, `primaryText`, `primaryContainer`, `focusRing`, `inverseSurface`/`onInverseSurface`/`inversePrimary` for toasts and tooltips, status colours). Supporting brand colours (`accents`) get a ramp, stay exact in both modes, get an `on` label colour picked to read on them, and a rule per mode: fine as text, large text only, or fills only. Warm ramps lean yellow as they lighten and red as they darken, so a pale brown reads cream, not blush. Every text and control pair is checked against WCAG AA; where the brand colour can't do a job (neon yellow as text on white), the job uses the nearest step that can, and the overview says so.
+- **Type:** eight roles (hero, display, headline, title, subtitle, body, label, caption) on a modular scale from the platform's body size; line heights on the 4pt grid. iOS + system font snaps to Apple's text styles so Dynamic Type works.
+- **Spacing** on a 4pt grid, **radii** from the feel, **elevation**, **opacity**, **motion**, **icon sizes** and **touch targets** for the platform.
+- **Files:** `tokens.json` (W3C design tokens, for any tool), `tokens.css`, `Tokens.swift` (`AppColor`, `AppFont`, `Metrics`, `Opacity`, `Motion`), `design-system.json` (same format the audit uses), `DESIGN-SYSTEM.md`, and `index.html`: a docs page that wears the system, with live HTML components and a sample screen, switchable between light and dark.
+
+Then review it with the user like a design crit, not a data dump:
+- Show the page. Lead with the decisions the script made for them and any open questions (the overview lists both).
+- Offer changes as seed edits and re-run: "punchier" → `feel: bold` or `ratio`; "the dark background should be our charcoal" → `semantic.dark.background`; a font that only has one weight → `weights: [400]`. Never hand-edit the outputs: the seed is the source of truth until code exists.
+- Push back when a request breaks a benchmark (body under 16pt, more than ten type sizes, text under 4.5:1), and say what it costs. The user can still overrule.
+
+Seed options: `name`, `platform`, `feel`, `ratio`, `base`, `shape` (sharp, soft, round), `colors` (`primary`, `secondary`, `tertiary`, `neutral`; or a list of hexes; these get button and text jobs), `accents` (supporting colours by name, `{"butter": "#F3D27A"}` or `{"hex", "use"}`: decoration, tiles, badges), `hueShift` (false keeps every ramp on its seed's hue), `status` (override error/success/warning), `fonts.display` / `fonts.body` (a family name, or `{family, weight, weights, file}`; `file` is a local font file to copy in), `semantic.light` / `semantic.dark` (pin any job to a hex), `specimen` (sample text).
+
+Copies of the generator (a browser demo, a port) must pass `tests/cases/create-cases.json`. After a deliberate change to the colour or type rules, run `tests/cases/make_cases.py`, commit the new file and update each copy until it matches.
+
+The skill stops at the system. Logos, imagery, icon style and signature motion are the brand designer's call: don't generate them.
+
+Fonts named in the seed load from Google Fonts on the docs page; for a licensed font, pass `file`.
+
+When the user is happy: copy the platform file (`Tokens.swift` or `tokens.css`) and `design-system.json` into the project (with their go-ahead), keep `seed.json` beside them, and build screens with the semantic names only. From then on the code is the source of truth: phases 1–3 apply.
+
+## The four phases for existing code
 
 Run them in order. Never skip ahead to refactoring. `<skill dir>` is the folder this file is in (usually `~/.claude/skills/design-system`). The script needs only Python 3 and git.
 
@@ -60,7 +96,7 @@ Never as part of 1–3. When the user asks: one screen or component at a time, s
 
 ## Rules
 
-- Phases 1–3 never edit product code.
+- Phases 0–3 never edit product code. Create writes only to its `--out` folder.
 - Every finding has a file:line and a count. No vague "inconsistent spacing".
 - Don't claim anything about how something looks without seeing it rendered.
 - Not every deviation is a mistake. When unsure, ask; don't "fix".

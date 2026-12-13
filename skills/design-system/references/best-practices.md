@@ -71,3 +71,18 @@ Sources: W3C Design Tokens Community Group format, Material Design 3 tokens, App
 - **Platform casing.** camelCase in Swift (`textSecondary`), kebab-case in CSS custom properties (`--text-secondary`), dot paths in token files (`color.text.secondary`). The same name, written the platform's way.
 - **Short and plain.** No abbreviations a newcomer can't read (`txtSec`), no brand jokes in token names: the copy can be funny, the tokens shouldn't be.
 - **Exceptions say so.** Effect-only or one-off values get a name that warns (`highlightEffect`, `effectGlow`), so nobody mistakes them for palette.
+
+## Building from scratch (Create)
+
+What `ds_create.py` does, and why, so a proposal can explain itself.
+
+- **Ramps in OKLCH, not HSL.** OKLCH lightness matches what people see, so step 500 of a yellow and step 500 of a blue look equally light, and contrast is predictable across hues. HSL ramps put yellow and blue at wildly different perceived lightness.
+- **Eleven steps (50–950), the seed is one of them.** Tailwind, Radix and Material all land on 10–13 steps: enough for backgrounds, borders, text and fills in both modes. The brand colour is kept exactly, not "corrected".
+- **Chroma fades away from the seed**, faster on the dark side, where saturated darks turn muddy or neon-ish. Colours outside sRGB keep their lightness and hue and give up chroma.
+- **Neutrals carry a trace of the brand hue** (chroma under about 0.01). Pure greys next to a warm or cool brand read as cold or dirty.
+- **Jobs, then steps.** Each job (textSecondary, borderStrong) starts at a sensible step and walks darker (light mode) or lighter (dark mode) until it passes its contrast need against every surface it sits on. Brand colours often fail as text: neon yellow, light coral and navy-on-black do; the job moves, the brand doesn't.
+- **On-colours are black or white, whichever wins.** A label on a filled button needs 4.5:1. If neither reaches it, the button uses the nearest step that does.
+- **Fills stand apart from the background** (about 1.4:1 or more), so a button reads as a shape and not only a label. Not a WCAG rule; a legibility one.
+- **Dark mode is its own theme,** not an inversion: surfaces get lighter as they rise, text is off-white, saturated fills often move a step lighter.
+- **Type from a ratio:** body size × ratio per step (1.2 calm, 1.25 balanced, 1.333 bold or editorial). Display sizes round to even numbers; line heights to the 4pt grid.
+- **Defaults per platform:** body 17 / margin 20 / target 44 on iOS; body 16 / margin 24 / target 44 on the web; body 16 / margin 16 / target 48 on Android.
