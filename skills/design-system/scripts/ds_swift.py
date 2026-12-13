@@ -551,34 +551,30 @@ def scan_components(files, token_owners, hidden_views, system):
     return found
 
 
-def scan_images(root, texts):
-    """Image assets (*.xcassets/*.imageset): illustrations, 3D renders, seasonal art.
-    Numbered versions of one picture (Heart1, Heart2, Heart3) form a set."""
-    sets = {}
-    for dirpath, dirs, _ in os.walk(root):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("DerivedData", "build", "Pods")]
-        if not dirpath.endswith(".xcassets"):
-            continue
-        for d in sorted(os.listdir(dirpath)):
-            if not d.endswith(".imageset"):
-                continue
-            name = d[:-9]
-            files = [f for f in sorted(os.listdir(os.path.join(dirpath, d))) if f.lower().endswith((".png", ".jpg", ".jpeg"))]
-            if not files:
-                continue
-            path = os.path.join(dirpath, d, files[-1])
-            base = re.sub(r"\d+$", "", name) or name
-            sets.setdefault(base, []).append({"name": name, "file": os.path.relpath(path, root), "bytes": os.path.getsize(path)})
-    # A lone numbered name (Year2027) is its own picture, not a set of one.
-    for base in [b for b, v in sets.items() if len(v) == 1 and v[0]["name"] != b]:
-        only = sets.pop(base)
-        sets[only[0]["name"]] = only
-    out = []
-    for base, imgs in sets.items():
-        pat = re.compile(r'(?:Image|UIImage)\(\s*(?:named:\s*)?"' + re.escape(base) + r'(?:\\\(|\d*")')
-        used = sorted({os.path.basename(r)[:-6] for r, t in texts if pat.search(t)})
-        out.append({"set": base, "images": imgs, "used_in": used})
-    return out
+def page_html(page, root, out, e):
+    """A page the project defines itself in design-system.json "pages": a title, a note,
+    optional rules, and groups of pictures (paths or globs from the project root).
+    The skill only lays them out; what goes on them is the project's call."""
+    folder = re.sub(r"[^a-z0-9]+", "-", page["title"].lower()).strip("-")
+    os.makedirs(os.path.join(out, folder), exist_ok=True)
+    groups, total = "", 0
+    for g in page.get("groups", []):
+        paths = [q for pat in g.get("images", []) for q in sorted(glob.glob(os.path.join(root, pat)))]
+        tiles = ""
+        for src in paths:
+            name = os.path.basename(src)
+            shutil.copyfile(src, os.path.join(out, folder, name))
+            w, h = png_size(src) if src.lower().endswith(".png") else (0, 0)
+            tiles += (f'<figure><div class="ilpic"><img src="{e(folder)}/{e(name)}" alt="" loading="lazy"></div>'
+                      f'<figcaption><b>{e(os.path.splitext(name)[0])}</b> {f"{w}×{h} · " if w else ""}{os.path.getsize(src) / 1024:.0f} KB</figcaption></figure>')
+        total += len(paths)
+        groups += (f'<div class="ilset"><div class="ilh"><h3>{e(g.get("label", ""))} <em>{len(paths)}</em></h3>'
+                   f'<p class="cm">{e(g.get("when", ""))}</p></div>' + (f'<p class="note">{e(g["note"])}</p>' if g.get("note") else "")
+                   + f'<div class="ils">{tiles}</div></div>')
+    rules = page.get("rules", [])
+    rules_html = (f'<div class="ilrules"><h3>{e(page.get("rules_title", "Rules"))}</h3><ol>{"".join(f"<li>{e(r)}</li>" for r in rules)}</ol></div>') if rules else ""
+    kicker = (page.get("kicker_count") or f"{total} images.", page.get("kicker", ""))
+    return folder, page["title"], kicker, (f'<p class="note">{e(page["note"])}</p>' if page.get("note") else "") + rules_html + groups
 
 
 def cmd_extract(args):
@@ -633,7 +629,6 @@ def cmd_extract(args):
             raws[os.path.relpath(p, root)] = fh.read()
     owners = sorted({d["value"].split(".")[0] for d in inv["token_defs"] if d["kind"] in ("color", "font", "number")})
     inv["components"] = scan_components([(r, t, raws[r]) for r, t in texts], owners, hidden_views, system_cfg)
-    inv["images"] = scan_images(root, [(r, raws[r]) for r, _ in texts])
     os.makedirs(args.out, exist_ok=True)
     data = {k: v for k, v in inv.items()}
     data["token_usage"] = {k: {"uses": usage[k], "files": len(used_in[k])} for k in sorted(usage)}
@@ -1231,35 +1226,9 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None):
     sec.append(("motion", "Motion", (f"{len(mo)} timings.", "Hover to play."),
                 f'<button class="cta" onclick="document.body.classList.toggle(\'playall\')">Play all <i>→</i></button><div class="mos">{"".join(rows)}</div>'))
 
-    # ---- illustration: image assets, grouped into sets, with the rules for adding more
-    imgs = data.get("images", [])
-    if imgs:
-        icfg = (system or {}).get("illustration", {})
-        conf = icfg.get("sets", {})
-        order = [k for k in conf if any(g["set"] == k for g in imgs)] + sorted(g["set"] for g in imgs if g["set"] not in conf)
-        by_set = {g["set"]: g for g in imgs}
-        idir = os.path.join(out, "illustration")
-        os.makedirs(idir, exist_ok=True)
-        cards = ""
-        for k in order:
-            g, c = by_set[k], conf.get(k, {})
-            tiles = ""
-            for im in g["images"]:
-                src = os.path.join(root, im["file"])
-                dst = os.path.join(idir, os.path.basename(im["file"]))
-                shutil.copyfile(src, dst)
-                w, h = png_size(dst) if dst.lower().endswith(".png") else (0, 0)
-                tiles += (f'<figure><div class="ilpic"><img src="illustration/{e(os.path.basename(dst))}" alt="{e(im["name"])}" loading="lazy"></div>'
-                          f'<figcaption><b>{e(im["name"])}</b> {f"{w}×{h} · " if w else ""}{im["bytes"] / 1024:.0f} KB</figcaption></figure>')
-            meta = " · ".join(x for x in [c.get("when", ""), ("in " + ", ".join(g["used_in"])) if g["used_in"] else "not used yet"] if x)
-            cards += (f'<div class="ilset"><div class="ilh"><h3>{e(c.get("label", k))} <em>{len(g["images"])}</em></h3>'
-                      f'<p class="cm">{e(meta)}</p></div>' + (f'<p class="note">{e(c["note"])}</p>' if c.get("note") else "")
-                      + f'<div class="ils">{tiles}</div></div>')
-        rules = icfg.get("rules", [])
-        rules_html = (f'<div class="ilrules"><h3>Adding one</h3><ol>{"".join(f"<li>{e(r)}</li>" for r in rules)}</ol></div>') if rules else ""
-        total = sum(len(g["images"]) for g in imgs)
-        sec.append(("illustration", "Illustration", (f"{total} images in {len(imgs)} sets.", icfg.get("kicker", "Pictures, not icons.")),
-                    (f'<p class="note">{e(icfg["note"])}</p>' if icfg.get("note") else "") + rules_html + cards))
+    # ---- the project's own pages (design-system.json "pages"), after the foundations
+    for page in (system or {}).get("pages", []):
+        sec.append(page_html(page, root, out, e))
 
     # ---- components
     comp_nav, comp_pages = [], ""
@@ -1452,7 +1421,7 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .mo{{display:grid;grid-template-columns:330px 46px 1fr;gap:18px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}}.mo code{{color:var(--light)}}.mo span{{color:var(--soft);font-size:12px}}
 .track{{position:relative;height:22px}}.track:before{{content:"";position:absolute;left:0;right:0;top:10px;border-top:1px dashed var(--line)}}
 .track i{{position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--acc);transition:left var(--d) var(--e)}}.mo:hover .track i,.playall .track i{{left:calc(100% - 20px)}}
-/* illustration */
+/* project pages (design-system.json "pages") */
 .ilrules{{background:var(--card);border-radius:24px;padding:26px 30px;margin:8px 0 12px}}.ilrules h3{{margin:0 0 12px}}.ilrules ol{{margin:0;padding-left:20px;display:grid;gap:8px}}.ilrules li{{font:italic 18px/1.35 var(--ed)}}
 .ilset{{margin-top:56px}}.ilh{{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap}}.ilh h3{{margin:0 0 8px}}
 .ils{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px;margin-top:14px}}.ils figure{{margin:0}}

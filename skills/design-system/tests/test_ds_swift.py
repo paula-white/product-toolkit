@@ -241,30 +241,32 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout)
 
 
-class ImageTests(unittest.TestCase):
-    """Image assets become sets: numbered versions of one picture group together."""
+class PageTests(unittest.TestCase):
+    """Projects can add their own pages of pictures; the skill only lays them out."""
 
-    def test_numbered_images_form_a_set_and_lone_ones_stay_whole(self):
+    def test_page_lists_its_groups_and_copies_the_pictures(self):
+        import html
         import importlib.util
         spec = importlib.util.spec_from_file_location("ds_swift", SCRIPT)
         ds = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ds)
-        root = tempfile.mkdtemp()
-        png = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000")
-        for name in ("Leaf1", "Leaf2", "Leaf3", "Year2030", "Badge"):
-            d = os.path.join(root, "App", "Assets.xcassets", name + ".imageset")
-            os.makedirs(d)
-            with open(os.path.join(d, name + ".png"), "wb") as fh:
+        root, out = tempfile.mkdtemp(), tempfile.mkdtemp()
+        png = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000002000000030806000000")
+        os.makedirs(os.path.join(root, "art"))
+        for name in ("Leaf1", "Leaf2", "Badge"):
+            with open(os.path.join(root, "art", name + ".png"), "wb") as fh:
                 fh.write(png)
-        texts = [("App/Leaves.swift", 'let a = (1...3).map { Image("Leaf\\($0)") }'),
-                 ("App/Header.swift", 'Image("Badge")')]
-        got = {g["set"]: g for g in ds.scan_images(root, texts)}
-        self.assertEqual(sorted(got), ["Badge", "Leaf", "Year2030"])
-        self.assertEqual(len(got["Leaf"]["images"]), 3)
-        self.assertEqual(got["Leaf"]["used_in"], ["Leaves"])
-        self.assertEqual(got["Badge"]["used_in"], ["Header"])
-        self.assertEqual(got["Year2030"]["used_in"], [])
+        page = {"title": "Brand art", "rules": ["Flat colour only."],
+                "groups": [{"label": "Autumn", "when": "September", "images": ["art/Leaf*.png"]},
+                           {"label": "Badge", "images": ["art/Badge.png"]}]}
+        key, title, kicker, body = ds.page_html(page, root, out, html.escape)
+        self.assertEqual((key, title, kicker[0]), ("brand-art", "Brand art", "3 images."))
+        self.assertIn("Autumn <em>2</em>", body)
+        self.assertIn("Flat colour only.", body)
+        self.assertIn("2×3", body)
+        self.assertTrue(os.path.exists(os.path.join(out, "brand-art", "Leaf2.png")))
         shutil.rmtree(root)
+        shutil.rmtree(out)
 
 
 if __name__ == "__main__":
