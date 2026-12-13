@@ -4,6 +4,11 @@
 
 ### design-system
 
+- Create: a whole design system from a seed (one hex is enough), before any code exists. OKLCH ramps that keep the brand colour exactly, light and dark themes with every text and control pair checked against WCAG AA, a type scale, spacing, radii, elevation, opacity, motion and platform defaults. Writes tokens.json (W3C), tokens.css, Tokens.swift, design-system.json, DESIGN-SYSTEM.md and a docs page with live components and a sample screen in light and dark.
+- Create: supporting brand colours (`accents`): a ramp each, exact in both modes, an automatic label colour, and a per-mode rule for text use.
+- Create: inverse surface, text and primary for toasts, tooltips and snackbars, contrast-checked in light and dark.
+- Create: warm ramps shift hue (yellow as they lighten, red as they darken) so pale tints read cream, not pink. `hueShift: false` turns it off.
+- Shared cases (`tests/cases/create-cases.json`) that any copy of the generator must reproduce.
 - Docs page opens on the sidebar and overview (no header).
 - Shows each token's `///` description from the code.
 - `design-system.json` can name a `primary` colour and `restricted` tokens (allowed paths, label, reason). Restricted colours get their own group, one block per shared rule; the audit flags them anywhere else.
