@@ -35,7 +35,7 @@ Then review it with the user like a design crit, not a data dump:
 
 Seed options: `name`, `platform`, `feel`, `ratio`, `base`, `shape` (sharp, soft, round), `colors` (`primary`, `secondary`, `tertiary`, `neutral`; or a list of hexes; these get button and text jobs), `accents` (supporting colours by name, `{"butter": "#F3D27A"}` or `{"hex", "use"}`: decoration, tiles, badges), `hueShift` (false keeps every ramp on its seed's hue), `status` (override error/success/warning), `fonts.display` / `fonts.body` (a family name, or `{family, weight, weights, file}`; `file` is a local font file to copy in), `semantic.light` / `semantic.dark` (pin any job to a hex), `specimen` (sample text).
 
-Copies of the generator (a browser demo, a port) must pass `tests/cases/create-cases.json`. After a deliberate change to the colour or type rules, run `tests/cases/make_cases.py`, commit the new file and update each copy until it matches.
+`tests/cases/create-cases.json` pins what the generator makes of a set of seeds, so a colour or type change can't slip in unnoticed. After a deliberate change to those rules, run `tests/cases/make_cases.py` and commit the new file.
 
 The skill stops at the system. Logos, imagery, icon style and signature motion are the brand designer's call: don't generate them.
 

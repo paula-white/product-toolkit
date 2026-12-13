@@ -8,7 +8,7 @@
 - Create: supporting brand colours (`accents`): a ramp each, exact in both modes, an automatic label colour, and a per-mode rule for text use.
 - Create: inverse surface, text and primary for toasts, tooltips and snackbars, contrast-checked in light and dark.
 - Create: warm ramps shift hue (yellow as they lighten, red as they darken) so pale tints read cream, not pink. `hueShift: false` turns it off.
-- Shared cases (`tests/cases/create-cases.json`) that any copy of the generator must reproduce.
+- Expected-output cases (`tests/cases/create-cases.json`) so colour and type changes can't slip in unnoticed.
 - Docs page opens on the sidebar and overview (no header).
 - Shows each token's `///` description from the code.
 - `design-system.json` can name a `primary` colour and `restricted` tokens (allowed paths, label, reason). Restricted colours get their own group, one block per shared rule; the audit flags them anywhere else.

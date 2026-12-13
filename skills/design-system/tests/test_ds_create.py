@@ -142,7 +142,7 @@ class NewColourRoles(unittest.TestCase):
 
 
 class SharedCases(unittest.TestCase):
-    """Every copy of the generator must reproduce tests/cases/create-cases.json."""
+    """The generator still produces tests/cases/create-cases.json."""
 
     def test_skill_matches_shared_cases(self):
         sys.path.insert(0, os.path.join(HERE, "cases"))

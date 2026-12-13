@@ -1,5 +1,5 @@
 {
- "$about": "Shared cases for every copy of ds_create. Regenerate with make_cases.py.",
+ "$about": "Expected output of ds_create for a set of seeds. Regenerate with make_cases.py.",
  "cases": [
   {
    "seed": {

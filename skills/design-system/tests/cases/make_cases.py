@@ -1,9 +1,8 @@
 """Writes create-cases.json: seeds and what ds_create.build makes of them.
 
-Any copy of the generator (a browser port, a demo) must reproduce these
-exactly; tests/test_ds_create.py checks the skill against them. After a
-deliberate change to the colour or type rules, re-run this and commit the
-new file, then update every copy until it matches again.
+tests/test_ds_create.py checks the generator against them, so a change to
+the colours or type it produces can't slip in unnoticed. After a deliberate
+change to those rules, re-run this and commit the new file.
 
     python3 skills/design-system/tests/cases/make_cases.py
 """
@@ -45,6 +44,6 @@ def cases():
 
 if __name__ == "__main__":
     with open(os.path.join(HERE, "create-cases.json"), "w") as fh:
-        json.dump({"$about": "Shared cases for every copy of ds_create. Regenerate with make_cases.py.", "cases": cases()}, fh, indent=1)
+        json.dump({"$about": "Expected output of ds_create for a set of seeds. Regenerate with make_cases.py.", "cases": cases()}, fh, indent=1)
         fh.write("\n")
     print(f"Wrote {len(SEEDS)} cases")
