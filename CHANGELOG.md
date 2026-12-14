@@ -4,6 +4,10 @@
 
 ### design-system
 
+- Web: selector exceptions (`"selector:.brand-*"` in `exceptions`) leave rules out of the inventory, the page's look and the audit, for deliberate work inside a shared stylesheet.
+- Web: a page area with its own background (`.blog-page`) is what its components (`BlogCard.css`) and selectors named after it (`.nav-pills-blog`) are contrast-checked against, not the site's main background.
+- Web: a token defined at `:root` or top level wins over the same name set under a class, whichever file is read first.
+- Web fixes from a real site: a colour reached through a defined `var()` or `$variable` is a token use, not a literal (literal counts were inflated); `font:` shorthands with `clamp()` or units like `cqw` no longer read the weight as the size; custom properties written by scripts as CSS text, by prefix (`--ds-${role}`) or as `['--h' as string]` keys aren't reported as missing; text on see-through fills isn't contrast-checked; a parent's `:focus-within` style and `:focus:not(:focus-visible)` don't count as focus removed.
 - Tailwind 3 and 4: the theme from `tailwind.config.*` (read as text, never run) or `@theme`, Tailwind's default theme from the project's `node_modules` or a bundled copy, and every utility class in `class`, `className`, `:class`, `cn()`/`clsx()`, `cva()`, `tw``` and `@apply`, counted as values and as uses of the theme. Contrast and focus checks read each element's class list. The audit names the class to use for an arbitrary value and flags default-palette colours outside the system.
 - Web: `oklch()` colours, and bare HSL channels (`--primary: 222 47% 11%`) as colour tokens.
 - Audit findings are listed in file and line order.

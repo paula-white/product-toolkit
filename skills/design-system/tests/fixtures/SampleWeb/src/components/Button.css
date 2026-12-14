@@ -27,3 +27,12 @@
 .icon-btn:hover { background: #F4F4F8; }
 .tab:focus { outline: none; box-shadow: 0 0 0 3px rgba(26, 26, 46, 0.08); }
 .btn:disabled { opacity: 0.38; }
+.search input { outline: none; border: 0; }
+.search:focus-within { border-bottom: 2px solid var(--brand); }
+.pill { color: #fff; background: rgba(255, 255, 255, 0.18); }
+.tab-pill:focus:not(:focus-visible) { outline: none; }
+/* Case studies wear the client's brand */
+.brand-acme { --brand: #E4002B; --ink: #222222; }
+.brand-acme .hero { color: #FFFFFF; background: #E4002B; }
+.brand-zeta { --brand: #00A86B; --ink: #102030; }
+.brand-zeta .hero { background: #00A86B; padding: 13px; }

@@ -71,6 +71,8 @@ Then read `references/judgement.md` and write the user a short summary, not the 
 
 Spot-check at least three findings by opening the code before reporting them. The scanner uses regexes and can miscount.
 
+Before calling a cluster of values drift, read the comments above it and ask: work that shows other brands or recreates other products (a case study, a co-branded page) is deliberate. When the user confirms, record it in design-system.json `exceptions`: a path glob for whole files (`src/store/*`), or `"selector:.brand-*"` for rules inside a shared stylesheet. Re-run: they're left out of every count, the page's look and the audit, and the inventory says how many values were set aside.
+
 ### 2. Propose (the user decides)
 
 Turn the inventory into a proposed system: colours (primitive and semantic names), type scale, spacing scale, radii, shadows, opacity steps, motion presets, plus **exceptions**: files or patterns that are deliberately outside the system (expressive or brand moments, generated art, animation physics).

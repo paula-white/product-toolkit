@@ -70,9 +70,10 @@ class Extract(unittest.TestCase):
         self.assertEqual(defs["root.--space-4"]["resolved"], "16")
         self.assertEqual(defs["root.--font-body"]["kind"], "font")
         self.assertEqual(defs["root.--shadow-card"]["kind"], "shadow")
-        self.assertEqual(defs["root.--ink"]["modes"][0]["value"], "#FFFFFF")
+        self.assertIn(("[data-theme=\"dark\"]", "#FFFFFF"), [(m["where"], m["value"]) for m in defs["root.--ink"]["modes"]])
+        self.assertEqual(defs["root.--brand"]["resolved"], "#3D5AFE")  # :root wins over .brand-acme, read earlier
         use = self.inv["token_usage"]
-        self.assertEqual(use["root.--brand"]["uses"], 4)  # .btn background, its focus ring, and two in <x-button>
+        self.assertEqual(use["root.--brand"]["uses"], 5)  # .btn background, its focus ring, two in <x-button>, .search:focus-within
         self.assertNotIn("root.--space-4", use)  # defined, never used
         self.assertEqual(self.inv["undefined_vars"], ["--missing-token"])
 
@@ -89,6 +90,12 @@ class Extract(unittest.TestCase):
         tokens_only = [r for r in self.inv["colors"] if r["file"].endswith("tokens.css") and r["line"] < 10]
         self.assertFalse(tokens_only, "token definitions aren't uses")
 
+    def test_colours_through_tokens_are_not_literals(self):
+        lit = [r for r in self.inv["colors"] if r["kind"] == "literal"]
+        self.assertFalse([r for r in lit if r["code"] in ("background: var(--brand)", "color: var(--brand)")])  # token uses
+        fg = [r for r in lit if r["code"] == "color: var(--x-button-fg, #fff)"]
+        self.assertEqual([r["value"] for r in fg], ["#FFFFFF"])     # an undefined hook's fallback is typed in
+
     def test_type_sizes_in_px_with_units_remembered(self):
         fonts = [r for r in self.inv["fonts"] if isinstance(r["size"], float)]
         by = {(r["file"].split("/")[-1], r["size"]): r for r in fonts}
@@ -100,6 +107,13 @@ class Extract(unittest.TestCase):
         self.assertEqual(by[("Card.jsx", 13.0)]["family"], "Inter")  # inherits the body family
         self.assertIn(("Button.css", 12.0), by)                  # !important doesn't hide a size
         self.assertFalse([r for r in self.inv["fonts"] if "pt" in str(r.get("expr")) or r.get("expr") == "inherit"])  # print, inherit
+
+    def test_font_shorthand_with_fluid_and_odd_units(self):
+        self.assertEqual(dw.font_shorthand("800 clamp(44px, 6.4vw, 104px)/.9 'Archivo', sans-serif"),
+                         ("clamp(44px, 6.4vw, 104px)", "800", "'Archivo', sans-serif"))
+        self.assertEqual(dw.font_shorthand("900 12.4cqw/0.9 'Inter'"), ("12.4cqw", "900", "'Inter'"))
+        self.assertEqual(dw.font_shorthand("italic 600 1rem / 1.4 Georgia, serif"), ("1rem", "600", "Georgia, serif"))
+        self.assertEqual(dw.font_shorthand("500 15px 'Archivo'"), ("15px", "500", "'Archivo'"))
 
     def test_spacing_radii_motion_breakpoints(self):
         sp = Counter(r["value"] for r in self.inv["spacing"])
@@ -131,12 +145,17 @@ class Extract(unittest.TestCase):
         self.assertEqual(by[".badge"]["tier"], "same rule")
         self.assertEqual(by[".chip"]["need"], 3)                 # 24px is large text: 3:1
         self.assertTrue(by[".chip"]["pass"])
+        self.assertEqual(by[".blog-card-title"]["bg"], "#101828")  # BlogCard.css sits on .blog-page's dark background
+        self.assertTrue(by[".blog-card-title"]["pass"])
+        self.assertNotIn(".pill", by)                            # white on an 18% white glass fill: depends on what's behind
         with open(os.path.join(self.out, "index.html")) as fh:
             self.assertIn("Contrast <em>", fh.read())
 
     def test_focus_and_hover_states(self):
         ss = self.inv["state_summary"]
         self.assertEqual([r["base"] for r in ss["removed"]], [".icon-btn"])          # outline off, nothing back
+        # .search input loses its outline, but .search:focus-within draws a line under the field: not removed
+        # .tab-pill:focus:not(:focus-visible) hides the ring for mouse clicks only: not removed either
         self.assertEqual([r["base"] for r in ss["weak"]], [".tab"])                  # 8% ink ring on white
         self.assertIn(".icon-btn", ss["hover_only"])
         self.assertNotIn(".btn", ss["hover_only"])                                   # has :focus-visible
@@ -190,6 +209,23 @@ class Extract(unittest.TestCase):
     def test_runtime_custom_properties_are_not_missing(self):
         self.assertNotIn("--glow-x", self.inv["undefined_vars"])  # set with style.setProperty in Card.jsx
 
+    def test_names_built_or_written_at_runtime_are_not_missing(self):
+        import ds_web
+        src = {"theme.ts": "export const css = (c) => `:root { --ds-primary: ${c}; }`\n"
+                           "for (const k in t) v[`--tone-${k}`] = t[k]\nr.setProperty(k.replace('--', '--site-'), v)\nconst s = { ['--h' as string]: 40 }",
+               "a.css": ".x { color: var(--ds-primary); background: var(--palette-); border-color: var(--gone); }\n"
+                        ".y { color: var(--tone-ink); background: var(--site-bg); height: var(--h); }"}
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        for name, text in src.items():
+            with open(os.path.join(out, name), "w") as fh:
+                fh.write(text)
+        res = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, res)
+        subprocess.run([sys.executable, SCRIPT, "extract", out, "--out", res], check=True, capture_output=True)
+        with open(os.path.join(res, "inventory.json")) as fh:
+            self.assertEqual(json.load(fh)["undefined_vars"], ["--gone"])
+
     def test_page_uses_web_wording(self):
         with open(os.path.join(self.out, "index.html")) as fh:
             page = fh.read()
@@ -197,6 +233,31 @@ class Extract(unittest.TestCase):
         self.assertIn("browser text-size setting", page)
         self.assertNotIn("Dynamic Type", page)
         self.assertNotIn("SF Pro", page.split("<body")[1])
+
+
+class SelectorExceptions(unittest.TestCase):
+    def extract(self, system=None):
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        cmd = [sys.executable, SCRIPT, "extract", FIXTURE, "--out", out]
+        if system is not None:
+            fd, sysf = tempfile.mkstemp(suffix=".json")
+            os.close(fd)
+            self.addCleanup(os.remove, sysf)
+            with open(sysf, "w") as fh:
+                json.dump(system, fh)
+            cmd += ["--system", sysf]
+        subprocess.run(cmd, check=True, capture_output=True)
+        with open(os.path.join(out, "inventory.json")) as fh:
+            return json.load(fh)
+
+    def test_a_selector_exception_leaves_them_out(self):
+        inv = self.extract({"exceptions": ["selector:.brand-*"]})
+        lit = {r["value"] for r in inv["colors"] if r["kind"] == "literal"}
+        self.assertNotIn("#E4002B", lit)
+        self.assertNotIn(13.0, [r["value"] for r in inv["spacing"] if r["file"].endswith("Button.css") and "hero" in r["view"]])
+        self.assertEqual(inv["left_out"][".brand-*"], 5)   # 3 colours, 1 spacing, 1 contrast pair
+        self.assertIn("#E4002B", {r["value"] for r in self.extract()["colors"] if r["kind"] == "literal"})  # counted without it
 
 
 class Decisions(unittest.TestCase):
@@ -246,6 +307,18 @@ class Audit(unittest.TestCase):
 
     def test_clean_when_nothing_changed(self):
         self.assertEqual(self.audit().returncode, 0)
+
+    def test_selector_exceptions_are_skipped(self):
+        with open(self.tokens) as fh:
+            t = json.load(fh)
+        t["exceptions"] = ["selector:.brand-*"]
+        with open(self.tokens, "w") as fh:
+            json.dump(t, fh)
+        with open(os.path.join(self.repo, "src", "components", "Button.css"), "a") as fh:
+            fh.write(".brand-acme .cta { background: #FF5500; }\n.cta { background: #FF5500; }\n")
+        out = self.audit().stdout
+        self.assertEqual(out.count("#FF5500"), 2)  # one finding (message + echoed line): .cta, not .brand-acme .cta
+        self.assertNotIn(".brand-acme .cta", out)
 
     def test_flags_new_values_outside_the_system(self):
         with open(os.path.join(self.repo, "src", "components", "New.css"), "w") as fh:
