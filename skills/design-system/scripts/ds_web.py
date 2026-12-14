@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Design system scanner for web codebases: CSS, SCSS, Less, React and HTML.
+"""Design system scanner for web codebases: CSS, SCSS, Less, React, HTML and web components.
 
   ds_web.py extract <repo> --out <dir>
       Read-only. Inventories colours, type, spacing, radii, shadows, opacity,
@@ -14,9 +14,13 @@
 
 Reads stylesheets, <style> blocks and style="" attributes in HTML, Vue,
 Svelte and Astro files, and in React files style={{...}} objects and
-styled-components / css`` template literals. rem is converted to px at the
-root size (16 unless the code sets html { font-size }), so 0.875rem and 14px
-count as one size. Tailwind classes aren't read yet.
+styled-components / css`` template literals. Web components count too: Lit's
+css``, <style> in a shadow root's template and constructable stylesheets, with
+:host read as the element's own tag; each custom element is listed as a
+component (attributes, properties, variants, slots, parts, the CSS custom
+properties it exposes). rem is converted to px at the root size (16 unless the
+code sets html { font-size }), so 0.875rem and 14px count as one size.
+Tailwind classes aren't read yet.
 
 Standard library only. Never writes inside <repo>.
 """
@@ -79,15 +83,20 @@ def style_chunks(path, text):
     if path.endswith(STYLE_EXT):
         return [(text, 0, "sheet", path.endswith((".scss", ".less")))]
     chunks = []
-    if path.endswith(MARKUP_EXT):
+    script = path.endswith(SCRIPT_EXT)
+    js_hole = lambda t: re.sub(r"\$\{[^}]*\}", "var(--js)", t) if script else t
+    if path.endswith(MARKUP_EXT) or script:
+        # In a script these are a shadow root's template (innerHTML = `<style>…`, Lit's html``) or JSX.
         for m in re.finditer(r"<style\b[^>]*>(.*?)</style>", text, flags=re.S | re.I):
             scss = bool(re.search(r'lang=["\'](?:scss|less)', m.group(0)[:80]))
-            chunks.append((m.group(1), line_of(text, m.start(1)) - 1, "sheet", scss))
+            body = re.sub(r"^\s*\{\s*`|`\s*\}\s*$", lambda x: re.sub(r"[^\n]", " ", x.group(0)), m.group(1)) if script else m.group(1)
+            chunks.append((js_hole(body), line_of(text, m.start(1)) - 1, "sheet", scss))
         for m in re.finditer(r"\sstyle=\"([^\"]*)\"", text):
-            chunks.append((m.group(1), line_of(text, m.start(1)) - 1, "block", False))
-    if path.endswith(SCRIPT_EXT) or path.endswith((".vue", ".svelte", ".astro")):
-        # styled.div`...`, styled(Button)`...`, css`...`, createGlobalStyle`...`, keyframes are skipped.
-        for m in re.finditer(r"\b(?:styled(?:\.\w+|\([^)]*\))(?:\.attrs\([^)]*\))?|css|createGlobalStyle|injectGlobal)\s*`([^`]*)`", text):
+            chunks.append((js_hole(m.group(1)), line_of(text, m.start(1)) - 1, "block", False))
+    if script or path.endswith((".vue", ".svelte", ".astro")):
+        # styled.div`...`, styled(Button)`...`, css`...` (Lit too), createGlobalStyle`...`,
+        # sheet.replaceSync(`...`) for constructable stylesheets; keyframes are skipped.
+        for m in re.finditer(r"(?:\b(?:styled(?:\.\w+|\([^)]*\))(?:\.attrs\([^)]*\))?|css|createGlobalStyle|injectGlobal)\s*|\.replaceSync\(\s*)`([^`]*)`", text):
             body = re.sub(r"\$\{[^}]*\}", "var(--js)", m.group(1))
             chunks.append((body if "{" in body else "& {" + body + "}", line_of(text, m.start(1)) - 1, "sheet", True))
         for m in re.finditer(r"\bstyle=\{\{", text):
@@ -221,7 +230,7 @@ class Ctx:
             name, fb = m.group(1), m.group(2)
             if name in self.tokens:
                 return self.resolve(self.tokens[name], depth + 1)
-            return fb.strip() if fb else m.group(0)
+            return self.resolve(fb.strip(), depth + 1) if fb else m.group(0)
         v = re.sub(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)", sub, value)
         return re.sub(r"\$([\w-]+)", lambda m: self.resolve(self.tokens["$" + m.group(1)], depth + 1) if "$" + m.group(1) in self.tokens else m.group(0), v)
 
@@ -252,8 +261,27 @@ def weight_name(v):
     return None
 
 
-def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family):
-    """One rule's declarations -> inventory records."""
+def host_sel(sel, tag):
+    """Inside a shadow root: :host(.big) and :host are the element itself (x-button.big, x-button), and any
+    other selector only reaches inside it (button -> x-button button)."""
+    if not tag or not sel or sel.startswith("@"):
+        return sel
+    out = []
+    for part in re.split(r",(?![^()]*\))", sel):
+        part = part.strip()
+        if ":host" in part:
+            part = re.sub(r":host-context\(([^()]*)\)", lambda m: m.group(1) + " " + tag, part)
+            part = re.sub(r":host\(((?:[^()]|\([^()]*\))*)\)", lambda m: tag + m.group(1), part)
+            part = re.sub(r":host(?![\w-])", tag, part)
+        elif not part.startswith((tag, "&")) and part not in ("from", "to") and not re.fullmatch(r"[\d.]+%", part):
+            part = tag + " " + part
+        out.append(part)
+    return ", ".join(out)
+
+
+def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family, host=None):
+    """One rule's declarations -> inventory records. host: the custom element a shadow root's styles belong to."""
+    stack = [host_sel(p, host) for p in stack]
     if any(p.startswith(("@keyframes", "@-webkit-keyframes", "@font-face")) or re.match(r"@media\s+print\b", p) for p in stack):
         return  # animation frames, font files and print styles aren't the on-screen system
     sel = next((p for p in reversed(stack) if p and not p.startswith("@")), "")
@@ -472,6 +500,171 @@ def breakpoints(rel, lines_of, css, inv, ctx):
             inv["breakpoints"].append({"file": rel, "line": lines_of(m.start()), "value": v, "edge": edge, "code": m.group(0).strip()[:160]})
 
 
+# ---------------------------------------------------------------- web components
+
+DEFINE_RE = re.compile(r"customElements\.define\(\s*['\"`]([\w-]+)['\"`]\s*,\s*(class\b|\w+)")
+DECORATED_RE = re.compile(r"@(?:customElement\(\s*['\"`]([\w-]+)['\"`]\s*\)|Component\(\s*\{[^}]*?\btag\s*:\s*['\"`]([\w-]+)['\"`][^}]*\}\s*\))"
+                          r"\s*(?:export\s+)?(?:default\s+)?class\s+(\w+)")
+PROP_DECORATOR = re.compile(r"@(property|Prop|state|State)\(\s*(\{[^)]*\})?\s*\)\s*((?:(?:public|private|protected|readonly|declare|accessor)\s+)*)"
+                            r"(\w+)\s*[!?]?\s*(?::\s*([^=;\n]+?))?\s*(?:=\s*([^;\n]+?))?\s*;?\s*$", re.M)
+
+
+def brace_end(text, i):
+    """Index just past the brace block opening at or after text[i]."""
+    i = text.index("{", i)
+    depth = 0
+    while i < len(text):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        i += 1
+        if depth == 0:
+            break
+    return i
+
+
+def element_spans(rel, text):
+    """[(tag, class name, start, end)] for every custom element a script defines: customElements.define,
+    Lit's @customElement and Stencil's @Component({ tag })."""
+    if not rel.endswith(SCRIPT_EXT):
+        return []
+    out = []
+    for m in DECORATED_RE.finditer(text):
+        cm = re.search(r"class\s+\w+", text[m.start():m.end()])
+        start = m.start() + cm.start()
+        out.append((m.group(1) or m.group(2), m.group(3), m.start(), brace_end(text, start)))
+    for m in DEFINE_RE.finditer(text):
+        tag, cls = m.group(1), m.group(2)
+        if cls == "class":  # customElements.define('x-y', class extends HTMLElement { … })
+            out.append((tag, "".join(w.capitalize() for w in tag.split("-")), m.start(), brace_end(text, m.start(2))))
+            continue
+        cm = re.search(r"\bclass\s+" + re.escape(cls) + r"\b[^{]*\{", text)
+        if cm and not any(o[1] == cls for o in out):
+            out.append((tag, cls, cm.start(), brace_end(text, cm.end() - 1)))
+    return sorted(out, key=lambda o: o[2])
+
+
+def host_of(spans, pos, rel=None, by_sheet=None):
+    """The tag whose class holds pos; a file's only element; or a stylesheet named in its styleUrl."""
+    inside = [t for t, _, a, b in spans if a <= pos < b]
+    if inside:
+        return inside[0]
+    if len(spans) == 1:
+        return spans[0][0]
+    return (by_sheet or {}).get(rel)
+
+
+def jsdoc(text, start):
+    """The /** */ block just above start (decorators in between are fine): description and @tags."""
+    m = re.search(r"/\*\*((?:(?!\*/).)*)\*/\s*(?:@\w+\((?:[^()]|\([^()]*\))*\)\s*)*(?:export\s+)?(?:default\s+)?$", text[:start], re.S)
+    if not m:
+        return "", []
+    lines = [re.sub(r"^\s*\*\s?", "", ln).strip() for ln in m.group(1).split("\n")]
+    desc = " ".join(ln for ln in lines if ln and not ln.startswith("@"))
+    tags = [re.match(r"@(\w+)\s*(.*)", ln).groups() for ln in lines if re.match(r"@\w+", ln)]
+    return desc, tags
+
+
+def scan_elements(sources, ctx, system, hidden_views=()):
+    """Custom elements as components: what they take (attributes and properties), their variants
+    (attribute values the styles or types name), slots, parts, the CSS custom properties they expose
+    for theming (a var() with a fallback that nothing defines), the tokens they use and where they're used."""
+    cfg = (system or {}).get("components", {})
+    screens = set(cfg.get("screens", []))
+    family_of = {m: fam for fam, v in cfg.items() if isinstance(v, dict) for m in v.get("members", [])}
+    found = []
+    for rel, text in sources.items():
+        for tag, cls, start, end in element_spans(rel, text):
+            if cls in hidden_views:
+                continue
+            body = text[start:end]
+            desc, tags = jsdoc(text, start)
+            params, seen = [], set()
+
+            def param(name, typ, default="", note=""):
+                if name not in seen:
+                    seen.add(name)
+                    params.append({"name": name, "type": typ + (f" · {note}" if note else ""), "default": default[:40], "binding": False})
+            for pm in PROP_DECORATOR.finditer(body):
+                kind, opts, mods, name, ts, default = pm.groups()
+                if kind.lower() == "state" or "private" in (mods or "") or name.startswith("_"):
+                    continue  # internal state, not part of the element's API
+                tm = re.search(r"\btype\s*:\s*(\w+)", opts or "")
+                typ = tm.group(1) if tm else (ts or "").strip() or ("Boolean" if default in ("true", "false") else
+                                                                     "Number" if default and re.fullmatch(NUMS, default) else "String")
+                am = re.search(r"\battribute\s*:\s*['\"]([\w-]+)['\"]", opts or "")
+                param(am.group(1) if am else name, typ, (default or "").strip(), "reflected" if re.search(r"\breflect\s*:\s*true", opts or "") else "")
+            sp = re.search(r"static\s+(?:get\s+)?properties\s*(?:\(\)\s*\{\s*return\s*|=\s*)\{", body)
+            if sp:
+                inner = body[sp.end() - 1:brace_end(body, sp.end() - 1)]
+                for pm in re.finditer(r"(\w+)\s*:\s*\{([^{}]*)\}", inner):
+                    if re.search(r"\bstate\s*:\s*true", pm.group(2)) or pm.group(1).startswith("_"):
+                        continue
+                    tm = re.search(r"\btype\s*:\s*(\w+)", pm.group(2))
+                    dm = re.search(r"this\." + pm.group(1) + r"\s*=\s*([^;\n]+)", body)
+                    param(pm.group(1), tm.group(1) if tm else "String", dm.group(1).strip() if dm else "",
+                          "reflected" if re.search(r"\breflect\s*:\s*true", pm.group(2)) else "")
+            om = re.search(r"observedAttributes\s*(?:\(\)\s*\{\s*return\s*|=\s*)\[([^\]]*)\]", body)
+            for a in re.findall(r"['\"`]([\w-]+)['\"`]", om.group(1) if om else ""):
+                param(a, "attribute")
+            # Variants: attribute values its styles pick out (:host([variant="ghost"])) or its type spells out.
+            variants = defaultdict(list)
+            for vm in re.finditer(r":host\(\s*\[([\w-]+)=['\"]?([\w-]+)['\"]?\]", body):
+                variants[vm.group(1)].append(vm.group(2))
+            for pm in PROP_DECORATOR.finditer(body):
+                lits = re.findall(r"['\"]([\w-]+)['\"]", pm.group(5) or "")
+                if pm.group(5) and "|" in pm.group(5) and lits:
+                    variants[pm.group(4)] += lits
+            slots = [{"name": n or "default", "doc": ""} for n in dict.fromkeys(
+                re.findall(r"<slot\b(?:[^>]*?\bname=['\"]([\w-]+)['\"])?", body))]
+            parts = [{"name": n, "doc": ""} for n in dict.fromkeys(p for grp in re.findall(r"\bpart=['\"]([\w\s-]+)['\"]", body) for p in grp.split())]
+            hooks = {}
+            for vm in re.finditer(r"var\(\s*(--[\w-]+)\s*,\s*((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)", body):
+                if vm.group(1) not in ctx.tokens:
+                    hooks.setdefault(vm.group(1), {"name": vm.group(1), "default": vm.group(2).strip()[:40], "doc": ""})
+            for t, rest in tags:
+                nm = re.match(r"(--[\w-]+|[\w-]+|-)?\s*(?:-\s*)?(.*)", rest)
+                name, note = (nm.group(1) or "-"), nm.group(2).strip()
+                if t in ("cssprop", "cssproperty") and name.startswith("--"):
+                    hooks.setdefault(name, {"name": name, "default": "", "doc": ""})["doc"] = note
+                elif t == "slot":
+                    slot = next((x for x in slots if x["name"] == ("default" if name == "-" else name)), None)
+                    if not slot:
+                        slots.append(slot := {"name": "default" if name == "-" else name, "doc": ""})
+                    slot["doc"] = note
+                elif t in ("csspart", "part"):
+                    part = next((x for x in parts if x["name"] == name), None)
+                    if not part:
+                        parts.append(part := {"name": name, "doc": ""})
+                    part["doc"] = note
+            tokens = sorted({"root." + n for n in re.findall(r"var\(\s*(--[\w-]+)", body) if n in ctx.tokens})
+            found.append({"name": cls, "tag": tag, "file": rel, "line": line_of(text, start), "kind": "custom element",
+                          "private": False, "doc": desc, "params": params,
+                          "variants": [{"enum": k, "cases": list(dict.fromkeys(v))} for k, v in variants.items()],
+                          "tokens": tokens, "slots": slots, "parts": parts, "css_props": sorted(hooks.values(), key=lambda h: h["name"]),
+                          "screen": cls in screens, "family": family_of.get(cls), "span": (rel, start, end)})
+    # Where each is used: <tag in any template, page or JSX, outside its own definition.
+    tags = {c["tag"]: c for c in found}
+    for c in found:
+        uses, where = 0, set()
+        pat = re.compile(r"<" + re.escape(c["tag"]) + r"(?![\w-])([^>]*)")
+        for rel, text in sources.items():
+            for um in pat.finditer(text):
+                if c["span"][0] == rel and c["span"][1] <= um.start() < c["span"][2]:
+                    continue
+                encl = [x for x in found if x["span"][0] == rel and x["span"][1] <= um.start() < x["span"][2]]
+                uses += 1
+                where.add(encl[0]["name"] if encl else os.path.basename(rel))
+                for v in c["variants"]:  # values written where it's used: <x-button variant="primary">
+                    am = re.search(r"\b" + re.escape(v["enum"]) + r"=['\"]([\w-]+)['\"]", um.group(1))
+                    if am and am.group(1) not in v["cases"]:
+                        v["cases"].append(am.group(1))
+        c["uses"], c["used_in"] = uses, sorted(where)
+        own = next(t for r, t in sources.items() if r == c["file"])[c["span"][1]:c["span"][2]]
+        c["built_from"] = sorted(tags[t]["name"] for t in tags if t != c["tag"] and re.search(r"<" + re.escape(t) + r"(?![\w-])", own))
+    for c in found:
+        c.pop("span")
+    return found
+
+
 # ---------------------------------------------------------------- extract
 
 def read_all(root, exclude):
@@ -637,13 +830,22 @@ def cmd_extract(args):
                 c = parse_color(COLOR_RE.search(ctx.resolve(v)).group(0)) if v and COLOR_RE.search(ctx.resolve(v)) else None
                 if c and c[1] is None and not re.search(r"gradient|url\(", v):
                     ctx.file_bg[rel] = c[0]
+    # Custom elements: which tag each shadow root's styles belong to, so :host reads as that tag.
+    spans = {rel: [(t, c, line_of(text, a), line_of(text, b)) for t, c, a, b in element_spans(rel, text)] for rel, text in sources.items()}
+    by_sheet = {}  # Stencil: @Component({ tag, styleUrl }) styles live in their own file
+    for rel, text in sources.items():
+        for m in DECORATED_RE.finditer(text):
+            if m.group(2):
+                for u in re.findall(r"['\"`]([^'\"`]+\.(?:css|scss|less|pcss))['\"`]", m.group(0)):
+                    by_sheet[os.path.normpath(os.path.join(os.path.dirname(rel), u))] = m.group(2)
     inv = defaultdict(list)
     for rel, text in sources.items():
         for css, off, kind, _ in style_chunks(rel, text):
             css = strip_css_comments(css)
             lines_of = lambda pos, css=css, off=off: off + line_of(css, pos)
+            host = host_of(spans[rel], off + 1, rel, by_sheet)
             for stack, decls in walk_css(css, kind):
-                scan_block(rel, lines_of, stack, decls, ctx, inv, default_family)
+                scan_block(rel, lines_of, stack, decls, ctx, inv, default_family, host)
             if kind == "sheet":
                 breakpoints(rel, lines_of, css, inv, ctx)
 
@@ -679,13 +881,16 @@ def cmd_extract(args):
         inv["token_defs"].append({"file": rel, "line": ln, "value": ("scss." if name.startswith("$") else "root.") + name,
                                   "code": f"{name}: {raw}"[:160], "kind": kind, "doc": "", "resolved": resolved,
                                   "selector": sel, "modes": ctx.modes.get(name, [])})
+    hidden_views = {h[5:] for h in (system or {}).get("hidden", []) if h.startswith("view:")}
+    elements = scan_elements(sources, ctx, system, hidden_views)
+    hooks = {h["name"] for c in elements for h in c["css_props"]}  # a component's theming API, not missing
     runtime = {m.group(1) for t in sources.values() for m in re.finditer(r"setProperty\(\s*['\"`](--[\w-]+)", t)}
     runtime |= {m.group(1) for t in sources.values() for m in re.finditer(r"['\"](--[\w-]+)['\"]\s*:", t)}  # style={{'--x': 1}}
-    undefined = sorted(n for n in refs if n not in ctx.tokens and n not in runtime and n != "--js")
+    undefined = sorted(n for n in refs if n not in ctx.tokens and n not in runtime and n not in hooks and n != "--js")
 
     os.makedirs(args.out, exist_ok=True)
     data = {k: v for k, v in inv.items()}
-    data["components"] = []
+    data["components"] = elements
     data["token_usage"] = {k: {"uses": usage[k], "files": len(used_in[k])} for k in sorted(usage)}
     data["files_scanned"] = len(sources)
     data["root_px"] = ctx.root_px
@@ -718,6 +923,23 @@ def cmd_extract(args):
     if undefined:
         md += ["", "**Used but never defined** (they fall back or break): " + ", ".join(f"`{u}`" for u in undefined)]
     md.append("")
+
+    if elements:
+        md += ["## Custom elements", "",
+               f"{len(elements)} web components. Theming hooks are CSS custom properties a component reads with a fallback "
+               "and nothing defines: they're its styling API, set from outside.", "",
+               "| Element | Class | Attributes and properties | Variants | Slots | Parts | Theming hooks | Tokens | Uses |",
+               "|---|---|---|---|---|---|---|---|---|"]
+        for c in elements:
+            md.append(f"| `<{c['tag']}>` `{c['file']}:{c['line']}` | {c['name']} | {', '.join(p['name'] for p in c['params']) or '–'} | "
+                      f"{'; '.join(v['enum'] + ': ' + ', '.join(v['cases']) for v in c['variants']) or '–'} | "
+                      f"{', '.join(x['name'] for x in c['slots']) or '–'} | {', '.join(x['name'] for x in c['parts']) or '–'} | "
+                      f"{', '.join('`' + h['name'] + '`' for h in c['css_props']) or '–'} | "
+                      f"{', '.join('`' + t.split('.', 1)[1] + '`' for t in c['tokens']) or '–'} | {c['uses']} |")
+        unused_c = [c["tag"] for c in elements if not c["uses"]]
+        if unused_c:
+            md += ["", "**Defined but never used:** " + ", ".join(f"`<{t}>`" for t in unused_c)]
+        md.append("")
 
     lit = [r for r in inv["colors"] if r["kind"] == "literal"]
     token_hex = {d["resolved"]: d["value"] for d in defs if d["kind"] == "color" and str(d["resolved"]).startswith("#")}
@@ -831,6 +1053,11 @@ def cmd_audit(args):
 
     sources = read_all(root, [])
     ctx, _ = collect(sources)
+    css_lines = {}  # script file -> lines that are CSS (css``, styled``, <style> and style="" in templates)
+    for rel, text in sources.items():
+        if rel.endswith(SCRIPT_EXT):
+            css_lines[rel] = {off + 1 + i for css, off, kind, _ in style_chunks(rel, text) if kind == "sheet" for i in range(css.count("\n") + 1)}
+            css_lines[rel] |= {line_of(text, m.start()) for m in re.finditer(r"\sstyle=\"", text)}
     name = lambda n: f"var({n})" if n.startswith("--") else n
     findings = []
     for f, ln, t in added:
@@ -843,7 +1070,7 @@ def cmd_audit(args):
         dm = re.match(r"\s*(--[\w-]+|\$[\w-]+)\s*:", code)
         if dm:
             continue  # a token definition, not a use
-        js = f.endswith(SCRIPT_EXT)
+        js = f.endswith(SCRIPT_EXT) and ln not in css_lines.get(f, ())
         for cm in COLOR_RE.finditer(code):
             if cm.group(0).lower() in CSS_NAMED or (js and not re.search(r"['\"`]\s*$", code[:cm.start()]) and not cm.group(0).startswith(("rgb", "hsl"))):
                 continue

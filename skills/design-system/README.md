@@ -83,7 +83,7 @@ python3 scripts/ds_web.py audit path/to/site --tokens path/to/site/design-system
 | | Create (from a seed) | Extract and audit (from code) |
 |---|---|---|
 | SwiftUI | `Tokens.swift` | Supported |
-| Web: CSS, SCSS, Less, React, HTML, Vue, Svelte | `tokens.css` | Supported (Tailwind planned) |
+| Web: CSS, SCSS, Less, React, HTML, Vue, Svelte, web components | `tokens.css` | Supported (Tailwind planned) |
 | Any tool | `tokens.json` (W3C design tokens) | |
 
 ## Folder
@@ -93,7 +93,7 @@ SKILL.md            Instructions Claude follows
 references/         How to judge drift versus deliberate choices
 scripts/ds_create.py Builds a system from a seed (no code needed)
 scripts/ds_swift.py SwiftUI scanner and audit
-scripts/ds_web.py   Web scanner and audit (CSS, React, HTML)
+scripts/ds_web.py   Web scanner and audit (CSS, React, HTML, web components)
 scripts/ds_core.py  Shared: colour maths, drift, the docs page
 templates/          seed.json, design-system.json, DESIGN-SYSTEM.md, brand.json to start from
 examples/           Output generated from the sample app
