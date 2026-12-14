@@ -1,0 +1,12 @@
+/* Sample web app tokens */
+html { font-size: 100%; }
+:root {
+  --brand: #3D5AFE;
+  --ink: #1A1A2E;
+  --space-4: 16px;
+  --radius-md: 8px;
+  --font-body: 'Inter', sans-serif;
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+[data-theme="dark"] { --ink: #FFFFFF; }
+body { font-family: var(--font-body); color: var(--ink); }

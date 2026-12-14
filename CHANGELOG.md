@@ -4,6 +4,10 @@
 
 ### design-system
 
+- Web support: `ds_web.py extract` and `audit` for CSS, SCSS, Less, React, HTML, Vue and Svelte. Custom properties as tokens with var() usage, rem converted to px, rgba/hsl split into colour and alpha, a Breakpoints section, and audit hints that name the `var()` to use.
+- Docs page: each foundation opens with its benchmark (6–10 type sizes, 3–5 radii, 3–5 breakpoints…), the count today, and how many to cut. Web pages wear the site's own colours, fonts, headings and navigation; with nothing to go on the page is plain instead of borrowing a look.
+- Web: custom properties set from JavaScript (`setProperty('--x')`) aren't reported as missing; `!important` sizes count; print styles are left out.
+- Shared code (colour maths, drift, the docs page) moved to `ds_core.py`; the Swift scanner's output is unchanged.
 - Create: a whole design system from a seed (one hex is enough), before any code exists. OKLCH ramps that keep the brand colour exactly, light and dark themes with every text and control pair checked against WCAG AA, a type scale, spacing, radii, elevation, opacity, motion and platform defaults. Writes tokens.json (W3C), tokens.css, Tokens.swift, design-system.json, DESIGN-SYSTEM.md and a docs page with live components and a sample screen in light and dark.
 - Create: supporting brand colours (`accents`): a ramp each, exact in both modes, an automatic label colour, and a per-mode rule for text use.
 - Create: inverse surface, text and primary for toasts, tooltips and snackbars, contrast-checked in light and dark.

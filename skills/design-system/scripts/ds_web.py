@@ -1,0 +1,731 @@
+#!/usr/bin/env python3
+"""Design system scanner for web codebases: CSS, SCSS, Less, React and HTML.
+
+  ds_web.py extract <repo> --out <dir>
+      Read-only. Inventories colours, type, spacing, radii, shadows, opacity,
+      motion and breakpoints, plus the CSS custom properties (and SCSS
+      variables) the code already defines and how often var() uses them.
+      Writes inventory.json, inventory.md and index.html to <dir>.
+
+  ds_web.py audit <repo> --tokens <design-system.json> [--base REF]
+      Checks lines added since REF (default HEAD, working tree included)
+      for values outside the approved system. Exit code 1 if anything is
+      flagged.
+
+Reads stylesheets, <style> blocks and style="" attributes in HTML, Vue,
+Svelte and Astro files, and in React files style={{...}} objects and
+styled-components / css`` template literals. rem is converted to px at the
+root size (16 unless the code sets html { font-size }), so 0.875rem and 14px
+count as one size. Tailwind classes aren't read yet.
+
+Standard library only. Never writes inside <repo>.
+"""
+import argparse
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ds_core import (WEIGHTS, delta_e, fmt, histogram_md, line_of, nearest,  # noqa: E402
+                     render_html, to_hex)
+import ds_create  # noqa: E402,F401  contrast()
+
+STYLE_EXT = (".css", ".scss", ".less", ".pcss")
+MARKUP_EXT = (".html", ".htm", ".vue", ".svelte", ".astro")
+SCRIPT_EXT = (".jsx", ".tsx", ".js", ".ts", ".mjs")
+SKIP_DIRS = {"node_modules", "dist", "build", "out", ".next", ".nuxt", ".output", ".svelte-kit", ".vercel",
+             "coverage", "vendor", ".git", "storybook-static", "__tests__", "__mocks__"}
+SKIP_FILES = ["*.min.css", "*.min.js", "*.test.*", "*.spec.*", "*.stories.*", "*.d.ts", "*.config.*"]
+
+NUMS = r"-?(?:\d+\.?\d*|\.\d+)"
+LEN = re.compile(r"(" + NUMS + r")(px|rem|em|%|vh|vw|vmin|vmax|ch|ex)?(?![\w-])")
+WEIGHT_NAMES = {v: k for k, v in WEIGHTS.items()}
+WEIGHT_WORDS = {"normal": "regular", "bold": "bold", "lighter": "light", "bolder": "bold"}
+CSS_NAMED = {"white": "#FFFFFF", "black": "#000000"}
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?)\([^()]*\)|\b(?:white|black)\b")
+MOTION_EASE = re.compile(r"\b(ease(?:-in-out|-in|-out)?|linear|step-start|step-end|steps\([^)]*\)|cubic-bezier\([^)]*\))")
+
+
+# ---------------------------------------------------------------- reading files
+
+def web_files(root, exclude):
+    out = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS and not x.startswith("."))
+        for f in sorted(files):
+            p = os.path.join(d, f)
+            rel = os.path.relpath(p, root)
+            if not f.endswith(STYLE_EXT + MARKUP_EXT + SCRIPT_EXT):
+                continue
+            if any(fnmatch.fnmatch(f, g) for g in SKIP_FILES) or any(fnmatch.fnmatch(rel, g) for g in exclude):
+                continue
+            out.append(p)
+    return out
+
+
+def strip_css_comments(text):
+    """/* */ comments out (and // lines in SCSS/Less), newlines kept so line numbers hold."""
+    keep = lambda m: re.sub(r"[^\n]", " ", m.group(0))
+    text = re.sub(r"/\*.*?\*/", keep, text, flags=re.S)
+    return re.sub(r"(?m)(^|[^:\"'])//[^\n]*", lambda m: m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), text)
+
+
+def style_chunks(path, text):
+    """(css text, line offset, kind) for every piece of CSS in a file. kind is "sheet" or "block" (one rule's declarations)."""
+    if path.endswith(STYLE_EXT):
+        return [(text, 0, "sheet", path.endswith((".scss", ".less")))]
+    chunks = []
+    if path.endswith(MARKUP_EXT):
+        for m in re.finditer(r"<style\b[^>]*>(.*?)</style>", text, flags=re.S | re.I):
+            scss = bool(re.search(r'lang=["\'](?:scss|less)', m.group(0)[:80]))
+            chunks.append((m.group(1), line_of(text, m.start(1)) - 1, "sheet", scss))
+        for m in re.finditer(r"\sstyle=\"([^\"]*)\"", text):
+            chunks.append((m.group(1), line_of(text, m.start(1)) - 1, "block", False))
+    if path.endswith(SCRIPT_EXT) or path.endswith((".vue", ".svelte", ".astro")):
+        # styled.div`...`, styled(Button)`...`, css`...`, createGlobalStyle`...`, keyframes are skipped.
+        for m in re.finditer(r"\b(?:styled(?:\.\w+|\([^)]*\))(?:\.attrs\([^)]*\))?|css|createGlobalStyle|injectGlobal)\s*`([^`]*)`", text):
+            body = re.sub(r"\$\{[^}]*\}", "var(--js)", m.group(1))
+            chunks.append((body if "{" in body else "& {" + body + "}", line_of(text, m.start(1)) - 1, "sheet", True))
+        for m in re.finditer(r"\bstyle=\{\{", text):
+            start = m.end() - 1
+            depth, i = 0, start
+            while i < len(text):
+                depth += {"{": 1, "}": -1}.get(text[i], 0)
+                if depth == 0:
+                    break
+                i += 1
+            body = text[start + 1:i]
+            decls = []
+            for km in re.finditer(r"(\w+)\s*:\s*('[^']*'|\"[^\"]*\"|`[^`]*`|" + NUMS + r")\s*(?=,|$)", body):
+                prop = re.sub(r"([A-Z])", lambda x: "-" + x.group(1).lower(), km.group(1))
+                val = km.group(2).strip("'\"`")
+                if re.fullmatch(NUMS, val) and prop not in ("opacity", "font-weight", "line-height", "z-index", "flex", "order"):
+                    val += "px"  # React reads bare numbers as px
+                decls.append(f"{prop}: {val}")
+            chunks.append(("; ".join(decls), line_of(text, m.start()) - 1, "block", False))
+    return chunks
+
+
+def walk_css(css, kind):
+    """Yields (stack of preludes, [(prop, value, pos)]) for every block of declarations."""
+    if kind == "block":
+        decls, pos = [], 0
+        for part in css.split(";"):
+            if ":" in part:
+                p, v = part.split(":", 1)
+                decls.append((p.strip().lower(), v.strip(), pos + len(part) - len(part.lstrip())))
+            pos += len(part) + 1
+        yield ["[style]"], decls
+        return
+    stack, blocks = [], [[]]
+    start, depth, quote, i = 0, 0, None, 0
+
+    def flush(end):
+        seg = css[start:end]
+        stripped = seg.strip()
+        if ":" in stripped and not stripped.startswith("@"):
+            p, v = stripped.split(":", 1)
+            if re.fullmatch(r"\$?[\w-]+", p.strip()):
+                blocks[-1].append((p.strip().lower() if not p.strip().startswith("--") else p.strip(), v.strip().rstrip(";").strip(),
+                                   start + len(seg) - len(seg.lstrip())))
+    while i < len(css):
+        c = css[i]
+        if quote:
+            if c == quote and css[i - 1] != "\\":
+                quote = None
+        elif c in "\"'":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and c == ";":
+            flush(i)
+            start = i + 1
+        elif depth == 0 and c == "{":
+            prelude = css[start:i].strip()
+            # A nested declaration block in SCSS (font: { family: x }) is rare: treat as a rule.
+            stack.append(prelude)
+            blocks.append([])
+            start = i + 1
+        elif depth == 0 and c == "}":
+            flush(i)
+            decls = blocks.pop() if len(blocks) > 1 else []
+            if stack:
+                yield list(stack), decls
+                stack.pop()
+            start = i + 1
+        i += 1
+    flush(len(css))
+    if blocks and blocks[0]:
+        yield [], blocks[0]  # top-level SCSS variables
+
+
+# ---------------------------------------------------------------- values
+
+def parse_color(s):
+    """(hex, alpha) for a CSS colour literal, or None."""
+    s = s.strip()
+    low = s.lower()
+    if low in CSS_NAMED:
+        return CSS_NAMED[low], None
+    if s.startswith("#"):
+        h = s[1:]
+        if len(h) in (3, 4):
+            h = "".join(c * 2 for c in h)
+        if len(h) not in (6, 8):
+            return None
+        a = int(h[6:8], 16) / 255 if len(h) == 8 else None
+        return "#" + h[:6].upper(), (round(a, 2) if a is not None and a < 1 else None)
+    m = re.match(r"(rgba?|hsla?)\((.*)\)$", low)
+    if not m:
+        return None
+    parts = [p for p in re.split(r"[\s,/]+", m.group(2).strip()) if p]
+    if len(parts) < 3 or any("var(" in p for p in parts):
+        return None
+    try:
+        num = lambda p, scale: float(p[:-1]) / 100 * scale if p.endswith("%") else float(re.sub(r"deg$", "", p))
+        a = num(parts[3], 1) if len(parts) > 3 else 1
+        if m.group(1).startswith("rgb"):
+            r, g, b = (num(p, 255) / 255 for p in parts[:3])
+        else:
+            hh, ss, ll = num(parts[0], 360) % 360 / 360, num(parts[1], 1) if parts[1].endswith("%") else float(parts[1]) / 100, \
+                num(parts[2], 1) if parts[2].endswith("%") else float(parts[2]) / 100
+            q = ll * (1 + ss) if ll < 0.5 else ll + ss - ll * ss
+            p_ = 2 * ll - q
+            def hue(t):
+                t %= 1
+                return p_ + (q - p_) * 6 * t if t < 1 / 6 else q if t < 1 / 2 else p_ + (q - p_) * (2 / 3 - t) * 6 if t < 2 / 3 else p_
+            r, g, b = hue(hh + 1 / 3), hue(hh), hue(hh - 1 / 3)
+    except ValueError:
+        return None
+    return to_hex(*(max(0.0, min(1.0, x)) for x in (r, g, b))), (round(a, 2) if a < 1 else None)
+
+
+class Ctx:
+    def __init__(self, root_px=16.0):
+        self.root_px = root_px
+        self.tokens = {}       # "--name" or "$name" -> raw value (first definition)
+        self.token_meta = {}   # name -> (file, line, selector)
+        self.modes = defaultdict(list)
+
+    def resolve(self, value, depth=0):
+        """var(--x) and $x swapped for their values (recursively), so a spacing token still counts as its number."""
+        if depth > 4:
+            return value
+        def sub(m):
+            name, fb = m.group(1), m.group(2)
+            if name in self.tokens:
+                return self.resolve(self.tokens[name], depth + 1)
+            return fb.strip() if fb else m.group(0)
+        v = re.sub(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)", sub, value)
+        return re.sub(r"\$([\w-]+)", lambda m: self.resolve(self.tokens["$" + m.group(1)], depth + 1) if "$" + m.group(1) in self.tokens else m.group(0), v)
+
+    def px(self, num, unit):
+        v = float(num)
+        if unit in (None, "", "px"):
+            return v
+        if unit == "rem":
+            return round(v * self.root_px, 2)
+        return None
+
+
+def first_family(v):
+    fam = v.split(",")[0].strip().strip("'\"")
+    if fam in ("inherit", "initial", "unset", "var(--js)") or fam.startswith("var("):
+        return None
+    if fam in ("system-ui", "-apple-system", "BlinkMacSystemFont", "sans-serif", "serif", "monospace", "ui-sans-serif"):
+        return "system"
+    return fam
+
+
+def weight_name(v):
+    v = (v or "").strip().lower()
+    if v in WEIGHT_WORDS:
+        return WEIGHT_WORDS[v]
+    if re.fullmatch(r"\d{3}", v):
+        return WEIGHT_NAMES.get(int(v), "regular")
+    return None
+
+
+def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family):
+    """One rule's declarations -> inventory records."""
+    if any(p.startswith(("@keyframes", "@-webkit-keyframes", "@font-face")) or re.match(r"@media\s+print\b", p) for p in stack):
+        return  # animation frames, font files and print styles aren't the on-screen system
+    sel = next((p for p in reversed(stack) if p and not p.startswith("@")), "")
+    view = sel.split(",")[0].strip()[:60]
+
+    def add(cat, pos, value, **extra):
+        ln = lines_of(pos)
+        inv[cat].append(dict({"file": rel, "line": ln, "value": value, "code": extra.pop("code", "")[:160], "view": view}, **extra))
+
+    font = {}
+    for prop, raw, pos in decls:
+        if prop.startswith("--") or prop.startswith("$"):
+            continue
+        val = re.sub(r"\s*!important\s*$", "", ctx.resolve(raw))
+        code = f"{prop}: {raw}"
+        # Colours: every literal in the value (gradients, borders, shadows included).
+        for cm in COLOR_RE.finditer(val):
+            if prop in ("font-family", "content", "src") or "mask" in prop or "url(" in val[:cm.start()]:
+                continue
+            c = parse_color(cm.group(0))
+            if not c:
+                continue
+            if cm.group(0).lower() in CSS_NAMED:
+                add("colors", pos, "system:." + cm.group(0).lower(), kind="system", opacity=None, code=code)
+            else:
+                add("colors", pos, c[0], kind="literal", opacity=c[1], code=code)
+        if prop in ("font-size", "font-weight", "font-family", "font"):
+            font.setdefault(prop, (val, pos, code))
+        elif re.fullmatch(r"(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?|(row-|column-)?gap", prop):
+            src = "gap" if "gap" in prop else prop.split("-")[0]
+            for lm in LEN.finditer(val):
+                v = ctx.px(lm.group(1), lm.group(2))
+                if v is not None and v > 0 and not re.match(r"[\w-]", val[lm.end():lm.end() + 1] or " "):
+                    add("spacing", pos, float(v), source=src, edges=prop.partition("-")[2] or "all", code=code)
+        elif prop.startswith("border") and "radius" in prop:
+            for lm in LEN.finditer(val.split("/")[0]):
+                v = ctx.px(lm.group(1), lm.group(2))
+                if v is not None and 0 < v < 999:
+                    add("radii", pos, float(v), code=code)
+        elif prop == "box-shadow" and val not in ("none", "inherit", "initial", "unset") and "var(" not in val:
+            for part in re.split(r",(?![^()]*\))", val):
+                part = part.strip()
+                col = COLOR_RE.search(part)
+                add("shadows", pos, re.sub(r"\s+", " ", part), css=part, color=col.group(0) if col else None, code=code)
+        elif prop == "opacity":
+            try:
+                v = float(val)
+                if 0 < v < 1:
+                    add("opacity", pos, v, code=code)
+            except ValueError:
+                pass
+        elif prop in ("transition", "animation", "transition-duration", "animation-duration"):
+            eases = {p: decls_get(decls, p) for p in ("transition-timing-function", "animation-timing-function")}
+            for part in re.split(r",(?![^()]*\))", val):
+                dm = re.search(r"(?<![\w.-])(" + NUMS + r")(ms|s)\b", part)
+                if not dm:
+                    continue
+                dur = float(dm.group(1)) / (1000 if dm.group(2) == "ms" else 1)
+                if dur <= 0:
+                    continue
+                em = MOTION_EASE.search(part) or MOTION_EASE.search(eases.get(prop.split("-")[0] + "-timing-function") or "")
+                add("motion", pos, f"{em.group(1) if em else 'ease'} {fmt(dur)}s", code=code)
+
+    if "font" in font and "font-size" not in font:
+        v, pos, code = font["font"]
+        fm = re.search(r"(?:^|\s)(?:(\d{3}|bold|normal|lighter|bolder)\s+)?(?:[\w-]+\s+)*?(" + NUMS + r")(px|rem|em|%)?(?:\s*/\s*\S+)?\s+(.+)$", v)
+        if fm:
+            font["font-size"] = (fm.group(2) + (fm.group(3) or ""), pos, code)
+            font.setdefault("font-weight", (fm.group(1) or "", pos, code))
+            font.setdefault("font-family", (fm.group(4), pos, code))
+    if "font-size" in font and font["font-size"][0].strip() in ("inherit", "initial", "unset", "revert"):
+        del font["font-size"]
+    if "font-size" in font:
+        v, pos, code = font["font-size"]
+        fam = first_family(font["font-family"][0]) if "font-family" in font else None
+        weight = weight_name(font["font-weight"][0]) if "font-weight" in font else None
+        lm = re.fullmatch(r"(" + NUMS + r")(px|rem)?", v.strip())
+        fam = fam or default_family
+        if lm and float(lm.group(1)) <= 0:
+            return  # font-size: 0 hides text; not a size
+        if lm and ctx.px(lm.group(1), lm.group(2)) is not None:
+            size = ctx.px(lm.group(1), lm.group(2))
+            add("fonts", pos, size, family=fam, size=float(size), weight=weight, scales=lm.group(2) == "rem", code=code)
+        else:
+            add("fonts", pos, "computed", family=fam, size=None, weight=weight, expr=v[:80],
+                scales=bool(re.search(r"rem|em|%|clamp|vw", v)), code=code)
+    elif "font-family" in font:
+        v, pos, code = font["font-family"]
+        if first_family(v):
+            inv["font_families"].append({"file": rel, "line": lines_of(pos), "value": first_family(v), "code": code[:160]})
+
+
+def decls_get(decls, prop):
+    return next((v for p, v, _ in decls if p == prop), None)
+
+
+def breakpoints(rel, lines_of, css, inv, ctx):
+    for m in re.finditer(r"@media[^{]*", css):
+        for bm in re.finditer(r"(min|max)-width\s*:\s*(" + NUMS + r")(px|em|rem)|width\s*[<>]=?\s*(" + NUMS + r")(px|em|rem)", m.group(0)):
+            num, unit = (bm.group(2), bm.group(3)) if bm.group(2) else (bm.group(4), bm.group(5))
+            v = float(num) * (16 if unit in ("em", "rem") else 1)
+            inv["breakpoints"].append({"file": rel, "line": lines_of(m.start()), "value": v, "code": m.group(0).strip()[:160]})
+
+
+# ---------------------------------------------------------------- extract
+
+def read_all(root, exclude):
+    out = {}
+    for p in web_files(root, exclude):
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            out[os.path.relpath(p, root)] = fh.read()
+    return out
+
+
+def collect(sources):
+    """Pass 1: tokens, the root font size and the site's default family."""
+    ctx, default_family = Ctx(), None
+    for rel, text in sources.items():
+        for css, off, kind, _ in style_chunks(rel, text):
+            css = strip_css_comments(css)
+            for stack, decls in walk_css(css, kind):
+                sel = stack[-1] if stack else ""
+                in_root = sel in ("", ":root", "html", "html, body", ":root, html") or "@media" not in " ".join(stack)
+                for prop, val, pos in decls:
+                    if prop.startswith("--") or prop.startswith("$"):
+                        meta = (rel, off + line_of(css, pos), sel or "top level")
+                        if prop not in ctx.tokens:
+                            ctx.tokens[prop], ctx.token_meta[prop] = val.replace("!default", "").strip(), meta
+                        elif in_root or True:
+                            ctx.modes[prop].append({"where": " ".join(stack) or "top level", "value": val})
+                if re.fullmatch(r"html|:root", sel):
+                    fs = decls_get(decls, "font-size")
+                    if fs:
+                        m = re.fullmatch(r"(" + NUMS + r")(%|px)", fs.strip())
+                        if m:
+                            ctx.root_px = float(m.group(1)) * (0.16 if m.group(2) == "%" else 1)
+                if re.fullmatch(r"(html|body|:root|html,\s*body|\*)", sel) and not default_family:
+                    ff = decls_get(decls, "font-family")
+                    if ff:
+                        default_family = first_family(ctx.resolve(ff)) if True else None
+    return ctx, default_family or "system"
+
+
+def site_style(sources, ctx, default_family):
+    """How the site itself looks, so the docs page can wear it: page colours, fonts, heading treatment,
+    the accent its links and buttons use, and its navigation. Keys are left out when the code doesn't say."""
+    from ds_core import hex_to_lab
+    import math
+    seen = defaultdict(list)  # role -> [(prop, value)]
+    roles = [("base", r"(?:^|,)\s*(?:html|body|:root|#root|#app|\.app|main)\s*(?:,|$)"),
+             ("heading", r"(?:^|[\s,>])(?:h1|h2|h3|\.(?:title|heading|headline)[\w-]*)\b"),
+             ("action", r"(?:^|[\s,>])(?:a|button|\.btn[\w-]*|\.button[\w-]*|\.cta[\w-]*|\.link[\w-]*)(?![\w-])"),
+             ("nav_active", r"(?:nav|navbar|navigation|menu|sidebar|tab)[\w-]*[^,]*(?:\.active|\.is-active|\.current|\[aria-current|\.selected)"),
+             ("nav_link", r"(?:nav|navbar|navigation|menu|sidebar)[\w-]*\s+a\b|\.nav-(?:link|item|pill)[\w-]*"),
+             ("nav", r"(?:^|[\s,])(?:nav|header|\.(?:nav|navbar|navigation|site-header|header|sidebar)[\w-]*)\s*$")]
+    for rel, text in sources.items():
+        for css, off, kind, _ in style_chunks(rel, text):
+            for stack, decls in walk_css(strip_css_comments(css), kind):
+                if any(p.startswith("@") and not p.startswith("@media screen") for p in stack[:-1]) or not stack:
+                    continue
+                sel = stack[-1]
+                if re.search(r":(?:hover|focus|disabled|before|after)", sel):
+                    continue
+                for role, pat in roles:
+                    if re.search(pat, sel):
+                        seen[role] += [(p, re.sub(r"\s*!important$", "", ctx.resolve(v))) for p, v, _ in decls]
+                        break
+
+    def first(role, *props):
+        return next((v for p, v in seen[role] if p in props), None)
+
+    def colour(v):
+        if not v:
+            return None
+        m = COLOR_RE.search(v)
+        c = parse_color(m.group(0)) if m else None
+        return c[0] if c and c[1] is None else None  # translucent fills depend on what's behind them
+
+    out = {}
+    bg, fg = colour(first("base", "background-color", "background")), colour(first("base", "color"))
+    bg = bg or "#FFFFFF"  # no background set: the browser's own white is what people see
+    out["bg"] = bg
+    out["fg"] = fg if fg and delta_e(fg, bg) > 30 else ("#FFFFFF" if hex_to_lab(bg)[0] < 55 else "#111111")
+    fam = first("base", "font-family")
+    out["body_font"] = first_family(fam) if fam and first_family(fam) else default_family
+    hf = first("heading", "font-family")
+    out["heading_font"] = first_family(hf) if hf and first_family(hf) else out["body_font"]
+    w = weight_name(first("heading", "font-weight") or "")
+    out["heading_weight"] = WEIGHTS.get(w, 600) if w else 600
+    out["heading_transform"] = first("heading", "text-transform") if first("heading", "text-transform") in ("uppercase", "lowercase", "capitalize") else "none"
+    ls = first("heading", "letter-spacing")
+    out["heading_tracking"] = ls if ls and re.fullmatch(NUMS + r"(em|px|rem)?", ls) else "normal"
+    ital = first("heading", "font-style")
+    out["italic"] = ital == "italic"
+    if bg:
+        # Accent: the colour its links and buttons wear most, readable on the page.
+        from ds_core import hex_to_lab as lab
+        chroma = lambda h: math.hypot(*lab(h)[1:])
+        cand = Counter(c for p, v in seen["action"] if p in ("color", "background", "background-color", "border-color") for c in [colour(v)] if c)
+        def ok(h):
+            from ds_create import contrast as cr
+            return cr(h, bg) >= 3 and h not in (bg,)
+        pool = [h for h, _ in cand.most_common() if ok(h) and chroma(h) > 12]
+        if not pool:
+            lit = Counter()
+            for rel, text in sources.items():
+                for m in COLOR_RE.finditer(text):
+                    c = parse_color(m.group(0))
+                    if c and c[1] is None and chroma(c[0]) > 12:
+                        lit[c[0]] += 1
+            pool = [h for h, n in lit.most_common() if ok(h) and n >= 3]
+        out["accent"] = pool[0] if pool else out["fg"]
+        nb = colour(first("nav", "background-color", "background"))
+        out["nav_bg"] = nb or bg
+        out["nav_fg"] = colour(first("nav_link", "color")) or colour(first("nav", "color")) or out["fg"]
+        ab, af = first("nav_active", "background-color", "background"), first("nav_active", "color")
+        out["nav_on_bg"] = colour(ab) if ab and "transparent" not in ab else (None if ab else out["accent"])
+        out["nav_on_fg"] = colour(af) or (bg if out["nav_on_bg"] else out["nav_fg"])
+        op = first("nav_active", "opacity")
+        out["nav_on_opacity"] = op if op and re.fullmatch(NUMS, op) else "1"
+        rad = first("action", "border-radius")
+        lm = LEN.search(rad or "")
+        out["radius"] = f"{ctx.px(lm.group(1), lm.group(2)) or 999:g}px" if lm and lm.group(2) in (None, "", "px", "rem") else "999px"
+    return out
+
+
+def token_kind(name, value, ctx):
+    v = ctx.resolve(value).strip()
+    if parse_color(v) or v.lower() in CSS_NAMED:
+        return "color", parse_color(v)[0] if parse_color(v) else v
+    if re.fullmatch(r"(" + NUMS + r")(px|rem|ms|s)?", v):
+        m = re.fullmatch(r"(" + NUMS + r")(px|rem|ms|s)?", v)
+        px = ctx.px(m.group(1), m.group(2)) if m.group(2) in (None, "", "px", "rem") else None
+        return "number", fmt(px) if px is not None else v
+    if "font" in name or re.search(r"['\"]|sans-serif|serif|monospace|system-ui", v):
+        if not re.search(r"\d(px|rem)", v) or "family" in name:
+            return "font", v[:80]
+    if "shadow" in name or (COLOR_RE.search(v) and re.search(r"\d(px|rem)", v)):
+        return "shadow", v[:80]
+    return None, v[:80]
+
+
+def cmd_extract(args):
+    root = os.path.abspath(args.repo)
+    sp = args.system or os.path.join(root, "design-system.json")
+    system = None
+    if os.path.exists(sp):
+        with open(sp) as fh:
+            system = json.load(fh)
+        args.exclude = list(args.exclude) + [h for h in system.get("hidden", []) if not h.startswith("view:")]
+    sources = read_all(root, args.exclude)
+    ctx, default_family = collect(sources)
+    inv = defaultdict(list)
+    for rel, text in sources.items():
+        for css, off, kind, _ in style_chunks(rel, text):
+            css = strip_css_comments(css)
+            lines_of = lambda pos, css=css, off=off: off + line_of(css, pos)
+            for stack, decls in walk_css(css, kind):
+                scan_block(rel, lines_of, stack, decls, ctx, inv, default_family)
+            if kind == "sheet":
+                breakpoints(rel, lines_of, css, inv, ctx)
+
+    # Tokens and how often they're used.
+    usage, used_in = Counter(), defaultdict(set)
+    refs = Counter()
+    for rel, text in sources.items():
+        for m in re.finditer(r"var\(\s*(--[\w-]+)", text):
+            refs[m.group(1)] += 1
+            if m.group(1) in ctx.tokens:
+                usage["root." + m.group(1)] += 1
+                used_in["root." + m.group(1)].add(rel)
+        if rel.endswith((".scss", ".vue", ".svelte")):
+            for m in re.finditer(r"\$([\w-]+)(?!\s*:)", text):
+                if "$" + m.group(1) in ctx.tokens:
+                    usage["scss.$" + m.group(1)] += 1
+                    used_in["scss.$" + m.group(1)].add(rel)
+    for name, raw in ctx.tokens.items():
+        kind, resolved = token_kind(name, raw, ctx)
+        if not kind:
+            continue
+        rel, ln, sel = ctx.token_meta[name]
+        inv["token_defs"].append({"file": rel, "line": ln, "value": ("scss." if name.startswith("$") else "root.") + name,
+                                  "code": f"{name}: {raw}"[:160], "kind": kind, "doc": "", "resolved": resolved,
+                                  "selector": sel, "modes": ctx.modes.get(name, [])})
+    runtime = {m.group(1) for t in sources.values() for m in re.finditer(r"setProperty\(\s*['\"`](--[\w-]+)", t)}
+    runtime |= {m.group(1) for t in sources.values() for m in re.finditer(r"['\"](--[\w-]+)['\"]\s*:", t)}  # style={{'--x': 1}}
+    undefined = sorted(n for n in refs if n not in ctx.tokens and n not in runtime and n != "--js")
+
+    os.makedirs(args.out, exist_ok=True)
+    data = {k: v for k, v in inv.items()}
+    data["components"] = []
+    data["token_usage"] = {k: {"uses": usage[k], "files": len(used_in[k])} for k in sorted(usage)}
+    data["files_scanned"] = len(sources)
+    data["root_px"] = ctx.root_px
+    data["undefined_vars"] = undefined
+    site = site_style(sources, ctx, default_family)
+    data["site_style"] = site
+    with open(os.path.join(args.out, "inventory.json"), "w") as fh:
+        json.dump(data, fh, indent=1)
+
+    kinds = Counter(os.path.splitext(r)[1] for r in sources)
+    md = ["# Design system inventory", "",
+          f"`{os.path.basename(root)}` · {len(sources)} files scanned ({', '.join(f'{n} {k}' for k, n in kinds.most_common())}). "
+          f"rem counted at {fmt(ctx.root_px)}px.", ""]
+    md += ["## Tokens the code already defines", ""]
+    defs = inv["token_defs"]
+    if defs:
+        md += ["| Token | Kind | Value | Uses | Files | Also set in |", "|---|---|---|---|---|---|"]
+        for d in defs:
+            md.append(f"| `{d['value'].split('.', 1)[1]}` | {d['kind']} | {d['resolved']} | {usage.get(d['value'], 0)} | "
+                      f"{len(used_in.get(d['value'], ()))} | {' '.join(', '.join(x['where'] for x in d['modes']).split())[:60]} |")
+        unused = [d["value"].split(".", 1)[1] for d in defs if usage.get(d["value"], 0) == 0]
+        if unused:
+            md += ["", "**Defined but unused:** " + ", ".join(f"`{u}`" for u in unused)]
+    else:
+        md.append("None found.")
+    if undefined:
+        md += ["", "**Used but never defined** (they fall back or break): " + ", ".join(f"`{u}`" for u in undefined)]
+    md.append("")
+
+    lit = [r for r in inv["colors"] if r["kind"] == "literal"]
+    token_hex = {d["resolved"]: d["value"] for d in defs if d["kind"] == "color" and str(d["resolved"]).startswith("#")}
+    md += histogram_md(lit, "Colour literals outside token definitions",
+                       key=lambda r: r["value"] + (f" @{fmt(r['opacity'])}" if r.get("opacity") is not None else ""),
+                       note="Colours written into the CSS rather than through a custom property. An @ value is the alpha.")
+    base = Counter(r["value"] for r in lit)
+    if base:
+        md += [f"**{len(base)} distinct colours** once alpha is set aside: " +
+               ", ".join(f"{h} ×{c}" for h, c in base.most_common(20)), ""]
+    if lit and token_hex:
+        dup = sorted({f"{r['value']} ≈ `{token_hex[min(token_hex, key=lambda h: delta_e(h, r['value']))].split('.', 1)[1]}`"
+                      for r in lit if delta_e(min(token_hex, key=lambda h: delta_e(h, r['value'])), r["value"]) < 6})
+        if dup:
+            md += ["**Literals that are (nearly) an existing token:** " + "; ".join(dup), ""]
+    distinct = sorted(set(list(token_hex) + list(base)))
+    pairs = [(a, b, delta_e(a, b)) for i, a in enumerate(distinct) for b in distinct[i + 1:] if delta_e(a, b) < 8]
+    if pairs:
+        md += ["**Near-duplicate colours** (ΔE < 8, hard to tell apart):", ""] + \
+              [f"- {a} / {b} (ΔE {d:.1f})" for a, b, d in sorted(pairs, key=lambda p: p[2])[:30]] + [""]
+    md += histogram_md([r for r in inv["colors"] if r["kind"] == "system"], "Named colours")
+
+    fonts = inv["fonts"]
+    lit_f = [r for r in fonts if isinstance(r["size"], float)]
+    md += histogram_md(lit_f, "Type sizes in px (rem converted)", key=lambda r: r["size"], tol=1)
+    md += histogram_md(lit_f, "Type: family × size × weight",
+                       key=lambda r: f"{r['family']} {fmt(r['size'])}" + (f" {r['weight']}" if r["weight"] else ""))
+    fixed = [r for r in fonts if r.get("scales") is False]
+    md += [f"**Text size setting:** {len(fonts) - len(fixed)} font sizes use rem, em or fluid units and follow the reader's "
+           f"browser text-size setting; {len(fixed)} are in px and don't.", ""]
+    compf = [r for r in fonts if r["value"] == "computed"]
+    if compf:
+        md += ["**Relative or fluid sizes** (em, %, clamp(), calc(): not on a fixed scale): " +
+               ", ".join(f"`{r['file']}:{r['line']}` ({r.get('expr', '')})" for r in compf[:30]) + (" …" if len(compf) > 30 else ""), ""]
+    md += histogram_md(inv["font_families"] + [dict(r, value=r["family"]) for r in fonts], "Font families")
+    md += histogram_md(inv["spacing"], "Spacing in px (padding, margin, gap)", tol=2)
+    md += histogram_md(inv["radii"], "Corner radii in px", tol=2)
+    md += histogram_md(inv["shadows"], "Shadows")
+    md += histogram_md(inv["opacity"], "Opacity values", tol=0.03)
+    md += histogram_md(inv["motion"], "Motion")
+    md += histogram_md(inv["breakpoints"], "Breakpoints in px (@media widths)", tol=16)
+    with open(os.path.join(args.out, "inventory.md"), "w") as fh:
+        fh.write("\n".join(md))
+
+    brand = None
+    if args.brand:
+        with open(args.brand) as fh:
+            brand = json.load(fh)
+    render_html(data, root, args.out, usage, used_in, brand, system, platform="web", site=site if site.get("bg") else None)
+    print(json.dumps({"out": args.out, "files": len(sources), "counts": {k: len(v) for k, v in inv.items()}}))
+
+
+# ---------------------------------------------------------------- audit
+
+def cmd_audit(args):
+    root = os.path.abspath(args.repo)
+    with open(args.tokens) as fh:
+        ds = json.load(fh)
+    colors = {h.upper(): n for n, h in ds.get("colors", {}).items()}
+    sizes = [float(x) for x in ds.get("type", {}).get("sizes", [])]
+    spacing = [float(x) for x in ds.get("spacing", [])]
+    radii = [float(x) for x in ds.get("radii", [])]
+    bps = [float(x) for x in ds.get("breakpoints", [])]
+    exceptions = ds.get("exceptions", [])
+    globs = ["*" + x for x in STYLE_EXT + MARKUP_EXT + SCRIPT_EXT]
+    diff = subprocess.run(["git", "-C", root, "diff", "-U0", args.base, "--"] + globs, capture_output=True, text=True, check=True).stdout
+    untracked = subprocess.run(["git", "-C", root, "ls-files", "--others", "--exclude-standard", "--"] + globs,
+                               capture_output=True, text=True).stdout.split()
+    added, cur, ln = [], None, 0
+    for row in diff.split("\n"):
+        if row.startswith("+++ "):
+            cur = row[6:] if row.startswith("+++ b/") else None
+        elif row.startswith("@@"):
+            ln = int(re.search(r"\+(\d+)", row).group(1))
+        elif row.startswith("+") and cur:
+            added.append((cur, ln, row[1:]))
+            ln += 1
+    for f in untracked:
+        with open(os.path.join(root, f), encoding="utf-8", errors="replace") as fh:
+            added += [(f, i + 1, t) for i, t in enumerate(fh.read().split("\n"))]
+
+    sources = read_all(root, [])
+    ctx, _ = collect(sources)
+    name = lambda n: f"var({n})" if n.startswith("--") else n
+    findings = []
+    for f, ln, t in added:
+        skip = [h for h in ds.get("hidden", []) if not h.startswith("view:")]
+        if any(fnmatch.fnmatch(f, g) for g in skip + exceptions) or any(fnmatch.fnmatch(os.path.basename(f), g) for g in SKIP_FILES):
+            continue
+        if any(part in SKIP_DIRS for part in f.split("/")):
+            continue
+        code = strip_css_comments(t)
+        dm = re.match(r"\s*(--[\w-]+|\$[\w-]+)\s*:", code)
+        if dm:
+            continue  # a token definition, not a use
+        js = f.endswith(SCRIPT_EXT)
+        for cm in COLOR_RE.finditer(code):
+            if cm.group(0).lower() in CSS_NAMED or (js and not re.search(r"['\"`]\s*$", code[:cm.start()]) and not cm.group(0).startswith(("rgb", "hsl"))):
+                continue
+            c = parse_color(cm.group(0))
+            if not c:
+                continue
+            tok = colors.get(c[0])
+            near = min(colors, key=lambda h: delta_e(h, c[0]), default=None)
+            hint = f"use `{name(tok)}`" if tok else (f"nearest token `{name(colors[near])}` ({near}, ΔE {delta_e(near, c[0]):.1f})" if near else "no colour tokens defined")
+            findings.append((f, ln, "colour", f"literal {cm.group(0)}: {hint}", t.strip()))
+        for pm in re.finditer(r"(font-size|fontSize|padding[\w-]*|margin[\w-]*|gap|row-gap|column-gap|border[\w-]*radius|borderRadius|@media[^{]*)\s*:?\s*([^;{}]*)", code):
+            prop, val = pm.group(1).lower(), ctx.resolve(pm.group(2))
+            if prop.startswith("@media"):
+                for bm in re.finditer(r"(?:min|max)-width\s*:\s*(" + NUMS + r")(px|em|rem)", prop + val):
+                    v = float(bm.group(1)) * (16 if bm.group(2) != "px" else 1)
+                    if bps and v not in bps:
+                        findings.append((f, ln, "breakpoint", f"{fmt(v)}px not in the breakpoints; nearest {nearest(v, bps)}", t.strip()))
+                continue
+            for lm in LEN.finditer(val):
+                if js and not lm.group(2) and prop not in ("fontsize", "borderradius") and not prop.startswith(("padding", "margin")):
+                    continue
+                v = ctx.px(lm.group(1), lm.group(2) if lm.group(2) or not js else "px")
+                if v is None or v <= 0:
+                    continue
+                if prop in ("font-size", "fontsize"):
+                    scale, cat = sizes, "type"
+                elif "radius" in prop:
+                    scale, cat = radii, "radius"
+                    if v >= 999:
+                        continue
+                else:
+                    scale, cat = spacing, "spacing"
+                if scale and v not in scale:
+                    findings.append((f, ln, cat, f"{fmt(v)}px not in scale; nearest {nearest(v, scale)}", t.strip()))
+
+    print(f"# Design system audit\n\nLines added since `{args.base}` (plus untracked files): {len(added)}. Findings: {len(findings)}.\n")
+    for f, ln, cat, msg, src in findings:
+        print(f"- `{f}:{ln}` **{cat}**: {msg}\n  `{src[:140]}`")
+    sys.exit(1 if findings else 0)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("extract")
+    e.add_argument("repo")
+    e.add_argument("--out", required=True)
+    e.add_argument("--exclude", action="append", default=[], help="glob of repo-relative paths to skip")
+    e.add_argument("--system", help="agreed design-system.json (default: <repo>/design-system.json if present)")
+    e.add_argument("--brand", help="optional JSON: name, wordmark (list of lines), mark, specimen")
+    a = sub.add_parser("audit")
+    a.add_argument("repo")
+    a.add_argument("--tokens", required=True)
+    a.add_argument("--base", default="HEAD")
+    args = ap.parse_args()
+    {"extract": cmd_extract, "audit": cmd_audit}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

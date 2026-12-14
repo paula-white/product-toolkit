@@ -1,0 +1,19 @@
+.btn {
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--brand);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  transition: background 200ms ease-out, transform 0.2s;
+}
+.btn:hover { background: rgba(61, 90, 254, 0.9); box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+.btn--ghost { border: 1px solid var(--missing-token); opacity: 0.6; font-size: 0.75rem !important; }
+@media (max-width: 768px) {
+  .btn { padding: 12px 15px; font-size: 15px; }
+}
+@media print { .btn { font-size: 10pt; color: #000; } .x { font-size: inherit; } }
+@keyframes fade { from { opacity: 0 } to { opacity: .5 } }
+.mask { -webkit-mask: linear-gradient(#000 0 0); }
+.icon { background: url("data:image/svg+xml;utf8,<svg fill='%23ff0000'/>"); }
+.glow { left: var(--glow-x); }

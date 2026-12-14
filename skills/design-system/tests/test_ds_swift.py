@@ -271,3 +271,31 @@ class PageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LookTests(unittest.TestCase):
+    """The docs page wears the product's tokens; with none to go on it's plain, not borrowed."""
+
+    def run_extract(self, swift):
+        src, out = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, src)
+        self.addCleanup(shutil.rmtree, out)
+        os.makedirs(os.path.join(src, "App"))
+        with open(os.path.join(src, "App", "Home.swift"), "w") as fh:
+            fh.write(swift)
+        subprocess.run([sys.executable, SCRIPT, "extract", src, "--out", out], check=True, capture_output=True)
+        with open(os.path.join(out, "index.html")) as fh:
+            return fh.read()
+
+    def test_no_colour_tokens_gives_the_plain_page(self):
+        page = self.run_extract('import SwiftUI\nstruct Home: View {\n  var body: some View {\n'
+                                '    Text("Hi").font(.system(size: 17)).padding(16).cornerRadius(12)\n  }\n}\n')
+        self.assertIn("--dark:#FFFFFF;--light:#151515", page)
+        self.assertNotIn("Impact", page.split("</style>")[0].split("--d:")[1][:80])
+
+    def test_sections_open_with_the_benchmark(self):
+        page = self.run_extract('import SwiftUI\nstruct Home: View {\n  var body: some View {\n'
+                                + "".join(f'    Text("a").font(.system(size: {s}))\n' for s in range(10, 40, 2)) + '  }\n}\n')
+        self.assertIn("6–10 sizes", page)
+        self.assertIn("You have 15.", page)
+        self.assertIn("Cut about 5.", page)

@@ -66,12 +66,14 @@ Requirements: Python 3 and git. No other dependencies.
 python3 scripts/ds_create.py templates/seed.json --out ds-new
 cd ds-new && python3 -m http.server 4400
 
-# Inventory + docs page from code (read-only)
+# Inventory + docs page from code (read-only): ds_swift.py for SwiftUI, ds_web.py for web
 python3 scripts/ds_swift.py extract path/to/app --out ds-out --brand brand.json
+python3 scripts/ds_web.py extract path/to/site --out ds-out
 cd ds-out && python3 -m http.server 4400
 
 # Check changes since main against the agreed system
 python3 scripts/ds_swift.py audit path/to/app --tokens path/to/app/design-system.json --base main
+python3 scripts/ds_web.py audit path/to/site --tokens path/to/site/design-system.json --base main
 ```
 
 `audit` exits with 1 when it finds something, so it can run in a pre-commit hook or CI.
@@ -81,7 +83,7 @@ python3 scripts/ds_swift.py audit path/to/app --tokens path/to/app/design-system
 | | Create (from a seed) | Extract and audit (from code) |
 |---|---|---|
 | SwiftUI | `Tokens.swift` | Supported |
-| CSS / web | `tokens.css` | Planned |
+| Web: CSS, SCSS, Less, React, HTML, Vue, Svelte | `tokens.css` | Supported (Tailwind planned) |
 | Any tool | `tokens.json` (W3C design tokens) | |
 
 ## Folder
@@ -90,14 +92,16 @@ python3 scripts/ds_swift.py audit path/to/app --tokens path/to/app/design-system
 SKILL.md            Instructions Claude follows
 references/         How to judge drift versus deliberate choices
 scripts/ds_create.py Builds a system from a seed (no code needed)
-scripts/ds_swift.py Scanner, docs page generator and audit
+scripts/ds_swift.py SwiftUI scanner and audit
+scripts/ds_web.py   Web scanner and audit (CSS, React, HTML)
+scripts/ds_core.py  Shared: colour maths, drift, the docs page
 templates/          seed.json, design-system.json, DESIGN-SYSTEM.md, brand.json to start from
 examples/           Output generated from the sample app
-tests/              Tests and the fictional sample app
+tests/              Tests and the fictional sample apps (SwiftUI and web)
 ```
 
 ## Limits
 
-- The scanner uses pattern matching, not a Swift compiler. It can miss values built in unusual ways; Claude spot-checks findings before reporting them.
+- The scanners use pattern matching, not a compiler or a browser: the web scanner doesn't know which rules win the cascade, or values computed in JavaScript. It can miss values built in unusual ways; Claude spot-checks findings before reporting them.
 - Created components are HTML stand-ins built from the tokens, for judging the system; they aren't production components.
 - The docs page shows values, not rendered native components. Spring animations are approximated in the browser.

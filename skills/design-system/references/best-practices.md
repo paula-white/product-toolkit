@@ -44,6 +44,11 @@ Sources: Apple Human Interface Guidelines (iOS), Material Design 3, WCAG 2.2.
 - **Two to four sizes.** SF Symbols are drawn to sit beside text of the same point size, so a symbol next to 17pt text is usually set at 17–18.
 - **One weight per job** (light for navigation, say) rather than a weight per screen.
 
+## Breakpoints (web)
+
+- **About three to five widths.** Tailwind ships five (640, 768, 1024, 1280, 1536); Bootstrap six including its base. A max-width of 767 next to a min-width of 768 is one breakpoint written twice, not two.
+- **Ranges, not devices:** pick widths where the layout breaks, not phone models.
+
 ## Touch targets
 
 - **At least 44 × 44pt** (Apple) or **48 × 48dp** (Material), even when the visible icon is smaller.

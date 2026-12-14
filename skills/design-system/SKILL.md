@@ -1,6 +1,6 @@
 ---
 name: design-system
-description: Create a design system from a few values (a hex or two, fonts, platform) before any code or Figma exists, or derive one from an existing codebase, then keep new code in line with it. Use when the user wants to start a design system, brand foundations, colour palette, type scale or tokens from scratch; asks to extract, document, audit or tidy a product's colours, type, spacing, radii, shadows, opacity or motion; asks "what's our design system"; or wants new code checked for hardcoded values. Code extraction supports SwiftUI today; creation outputs CSS, SwiftUI and W3C design tokens.
+description: Create a design system from a few values (a hex or two, fonts, platform) before any code or Figma exists, or derive one from an existing codebase, then keep new code in line with it. Use when the user wants to start a design system, brand foundations, colour palette, type scale or tokens from scratch; asks to extract, document, audit or tidy a product's colours, type, spacing, radii, shadows, opacity or motion; asks "what's our design system"; or wants new code checked for hardcoded values. Code extraction and audit support SwiftUI and the web (CSS, SCSS, Less, React, HTML, Vue, Svelte); creation outputs CSS, SwiftUI and W3C design tokens.
 ---
 
 # Design system
@@ -50,10 +50,15 @@ Run them in order. Never skip ahead to refactoring. `<skill dir>` is the folder 
 ### 1. Extract (read-only)
 
 ```bash
-python3 <skill dir>/scripts/ds_swift.py extract <repo> --out <scratch dir>
+python3 <skill dir>/scripts/ds_swift.py extract <repo> --out <scratch dir>   # SwiftUI
+python3 <skill dir>/scripts/ds_web.py extract <repo> --out <scratch dir>     # web
 ```
 
-Writes `inventory.md` (read this), `inventory.json` (every occurrence, with file:line) and `index.html`: a docs page styled in the product's own colours and fonts, taken from its tokens. Pass `--brand brand.json` (`name`, `wordmark` lines, `mark`, `specimen`) to set the wordmark and copy. Preview with `python3 -m http.server` in the out folder. Tests and build folders are skipped; add `--exclude 'glob'` for anything else.
+Pick the scanner by what the code is: `.swift` files → `ds_swift.py`; CSS, SCSS, Less, React (`.jsx`/`.tsx`), HTML, Vue or Svelte → `ds_web.py`. Both write the same inventory and page.
+
+The web scanner reads stylesheets, `<style>` blocks, `style=""` attributes, React `style={{…}}` objects and styled-components / `css` template literals. CSS custom properties (and SCSS `$variables`) are the existing tokens, and every `var()` counts as a use; values set again under another selector (a dark theme, a breakpoint) are listed with them. rem is converted to px at the root size, so 0.875rem and 14px count as one size, and each size remembers whether it's in rem (follows the reader's browser text-size setting) or px (doesn't). rgba() and hsl() colours become a hex plus an alpha. It adds a Breakpoints section (`@media` widths). `node_modules`, build output (`dist`, `build`, `.next`…), minified files, tests and stories are skipped. Tailwind classes aren't read yet.
+
+Writes `inventory.md` (read this), `inventory.json` (every occurrence, with file:line) and `index.html`: a docs page that wears the product's own look. For SwiftUI the colours and fonts come from its tokens; for web, from the site itself (page background and text, heading and body fonts, heading weight and case, the accent its links and buttons use, button corners, and its navigation, active state included). With nothing to go on (no colour tokens) the page is plain: white, black text, the system font. Each foundation opens with the benchmark from `references/best-practices.md`, what the product has, and how many to cut, starting with values used once and near-misses. Pass `--brand brand.json` (`name`, `wordmark` lines, `mark`, `specimen`) to set the wordmark and copy. Preview with `python3 -m http.server` in the out folder. Tests and build folders are skipped; add `--exclude 'glob'` for anything else.
 
 Token descriptions come from the `///` comments above each token, so the code stays the source of truth. If the project has a `design-system.json`, the page shows the primary colour first and restricted colours in their own group.
 
@@ -83,8 +88,11 @@ Once agreed, write two files into the project (only with the user's go-ahead):
 ### 3. Audit (ongoing)
 
 ```bash
-python3 <skill dir>/scripts/ds_swift.py audit <repo> --tokens <repo>/design-system.json [--base main]
+python3 <skill dir>/scripts/ds_swift.py audit <repo> --tokens <repo>/design-system.json [--base main]   # SwiftUI
+python3 <skill dir>/scripts/ds_web.py audit <repo> --tokens <repo>/design-system.json [--base main]     # web
 ```
+
+For web, `colors` in design-system.json are keyed by CSS variable (`"--brand": "#3D5AFE"`), so the audit suggests `var(--brand)`; sizes, spacing and radii are in px; an optional `breakpoints` list flags new `@media` widths. `var()` values resolve before checking, so `padding: var(--space-4)` passes.
 
 Checks only lines added since `--base` (default HEAD, uncommitted work and untracked files included). Flags colour literals (naming the matching or nearest token), type sizes, spacing and radii outside the scales, and restricted tokens used outside their allowed paths (checked even inside exceptions). Exit code 1 when anything is flagged.
 
@@ -92,7 +100,7 @@ Report findings in three groups: **fix** (clearly drift), **ask** (could be deli
 
 ### 4. Refactor (only when asked)
 
-Never as part of 1–3. When the user asks: one screen or component at a time, smallest diff, no visual change unless agreed, and it's not done until it has been checked rendered (simulator or preview screenshot). Say plainly if you couldn't look at it. Avoid big refactors close to a release.
+Never as part of 1–3. When the user asks: one screen or component at a time, smallest diff, no visual change unless agreed, and it's not done until it has been checked rendered (simulator, preview or browser screenshot). Say plainly if you couldn't look at it. Avoid big refactors close to a release.
 
 ## Rules
 
