@@ -353,6 +353,8 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
                     + ("" if site.get("italic") else
                        ".kicker,.num,h3 em,nav .sub,nav a em,.tile span,.col b,.swatch .doc,.mini.fn span,.isz span,"
                        ".effect .rule>p:first-of-type,nav .soon{font-style:normal}"))
+    site_css += (".cpairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}.cpair{display:flex;gap:14px;align-items:center;font-size:13px}"
+                 ".cdemo{width:64px;height:64px;border-radius:14px;display:grid;place-items:center;font:600 22px/1 var(--d);box-shadow:inset 0 0 0 1px var(--line);flex:none}")
     site_css += (".bench{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:-28px 0 40px;padding:14px 18px;"
                  "border:1px solid var(--line);border-radius:16px;max-width:900px}.bench>span{margin:0}")
     pill = lambda text, tone="": f'<span class="pill {tone}">{e(text)}</span>'
@@ -390,6 +392,15 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
         findings.append(("Dynamic Type", f"{len(scaling)} text styles grow with the reader's text size but {len(fixed)} are fixed, so on larger settings some text grows and the text beside it doesn't.", "ask"))
     elif fixed:
         findings.append(("Dynamic Type", f"All {len(fixed)} text styles are fixed, so text ignores the reader's text-size setting.", "ask"))
+
+    cons = data.get("contrast", [])
+    cfail = [c for c in cons if not c["pass"]]
+    sure = [c for c in cfail if c["tier"] == "same rule"]
+    if cfail:
+        worst = sorted(sure or cfail, key=lambda c: c["value"])[:3]
+        findings.append(("Contrast", f"{len(cfail)} of {len(cons)} text colours fail WCAG AA against what they sit on"
+                         + (f" ({len(sure)} where the rule sets both colours)" if sure and len(sure) < len(cfail) else "")
+                         + ". Worst: " + "; ".join(f"{e(c['fg'])} on {e(c['bg'])} {c['value']}:1 <span class=dim>{e(file_of(c))}</span>" for c in worst) + ".", "warn"))
 
     def drift_for(recs, tol, label):
         cnt = Counter(r["value"] for r in recs if isinstance(r["value"], float))
@@ -486,6 +497,19 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
     func_cards = "".join(functional_card(d) for d in color_tokens if is_functional(d))
     sys_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{NAMED.get(n, "#888")};opacity:{a if a is not None else 1}"></i></div><code>.{e(n)}{" @ " + fmt(a) if a is not None else ""}</code><span>×{c}</span></div>'
                         for (n, a), c in sorted(sysc.items(), key=lambda x: (x[0][0], x[0][1] or 1)))
+    if cons:
+        rows_c = "".join(
+            f'<div class="cpair"><div class="cdemo" style="background:{c["bg"]};color:{c["fg"].split(" @")[0]};opacity:1">'
+            f'<span style="opacity:{c["fg"].split(" @")[1] if " @" in c["fg"] else 1}">Aa</span></div>'
+            f'<div><b>{c["value"]}:1</b> <span class="dim">needs {fmt(c["need"])}:1 · {e(c["tier"])}</span><br><code>{e(c["fg"])} on {e(c["bg"])}</code><br>'
+            f'<span class="dim">{e(c["view"])} · {e(file_of(c))}</span></div></div>'
+            for c in sorted(cfail, key=lambda c: (c["tier"] != "same rule", c["value"]))[:60])
+        contrast_html = (f'<h3>Contrast <em>{len(cfail)} of {len(cons)} fail</em></h3><p class="note">Text colour against what it sits on, WCAG 2.2 AA: '
+                         f'4.5:1, or 3:1 for large text. "Same rule" sets both colours together; "page" sets only the text and is checked against the page '
+                         f'background, so confirm where it really sits. Text over images and gradients isn\'t checked.</p>'
+                         + (f'<div class="cpairs">{rows_c}</div>' if rows_c else '<p>Every pair passes.</p>'))
+    else:
+        contrast_html = ""
     sec.append(("colour", "Colour", (f"{len(palette)} colour{'s' if len(palette) != 1 else ''}" + (f", plus {n_effect} for effects." if effect_cards else "."), f"{len(unused_c)} never used." if unused_c else "All of them in use."),
                 f'<div class="swatches">{"".join(cards)}</div>{effects_html}'
                 + (f'<h3>Written inline <em>{len(lit)}</em></h3><p class="note">Hex values typed into the code instead of using a token. In illustration, gradients and effects that\'s often on purpose: list those folders under exceptions.</p><div class="minis">{lit_cards}</div>' if lit else "") +
@@ -760,6 +784,8 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
         comp_pages = ('<div class="sheet" id="sheet" hidden><div class="panel">'
                       '<a class="back" href="#components" data-close>← All components</a>' + "".join(details) + '</div></div>')
         sec.append(("components", "Components", (f"{shown} components.", "Tap one for its examples and what it takes."), html_c))
+
+    sec = [(k, t, kick, h + contrast_html) if k == "colour" else (k, t, kick, h) for k, t, kick, h in sec]
 
     # ---- what good looks like, at the top of each foundation
     text_cnt = Counter(r["size"] for r in fonts if isinstance(r["size"], float) and not r.get("icon") and not r.get("emoji"))

@@ -263,6 +263,7 @@ def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family):
         ln = lines_of(pos)
         inv[cat].append(dict({"file": rel, "line": ln, "value": value, "code": extra.pop("code", "")[:160], "view": view}, **extra))
 
+    pair_check(rel, lines_of, sel, decls, ctx, inv)
     font = {}
     for prop, raw, pos in decls:
         if prop.startswith("--") or prop.startswith("$"):
@@ -346,6 +347,54 @@ def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family):
             inv["font_families"].append({"file": rel, "line": lines_of(pos), "value": first_family(v), "code": code[:160]})
 
 
+def blend(fg, a, bg):
+    """fg at alpha a over bg, as the opaque colour the eye sees."""
+    f, b = (tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for h in (fg, bg))
+    return "#%02X%02X%02X" % tuple(round(x * a + y * (1 - a)) for x, y in zip(f, b))
+
+
+def pair_check(rel, lines_of, sel, decls, ctx, inv):
+    """Text colour against what it sits on, WCAG 2.2 AA. "same rule" when the rule sets both;
+    "page" when it sets only the text colour and is assumed to sit on the page background."""
+    if not sel or re.search(r"disabled|::?placeholder|::?selection|\[aria-disabled", sel) or not getattr(ctx, "page_bg", None):
+        return
+    get = lambda *ps: next(((v, pos) for p, v, pos in decls if p in ps), (None, None))
+    fv, fpos = get("color")
+    if not fv:
+        return
+    fv = re.sub(r"\s*!important$", "", ctx.resolve(fv))
+    fm = COLOR_RE.fullmatch(fv.strip())
+    fc = parse_color(fm.group(0)) if fm else None
+    if not fc:
+        return
+    bv, _ = get("background-color", "background")
+    bc, tier = None, "page"
+    if bv:
+        bv = re.sub(r"\s*!important$", "", ctx.resolve(bv))
+        if re.search(r"gradient|url\(|var\(", bv):
+            return  # an image or gradient behind: can't tell
+        bm = COLOR_RE.search(bv)
+        bc = parse_color(bm.group(0)) if bm else None
+        if bv.strip() in ("transparent", "none", "inherit"):
+            bc = None
+        elif not bc:
+            return
+        tier = "same rule" if bc else "page"
+    page = getattr(ctx, "file_bg", {}).get(rel, ctx.page_bg)
+    under = bc[0] if bc and bc[1] is None else blend(bc[0], bc[1], page) if bc else page
+    seen = blend(fc[0], fc[1], under) if fc[1] is not None else fc[0]
+    size_v, _ = get("font-size")
+    weight = weight_name((get("font-weight")[0] or "")) or ""
+    lm = re.fullmatch(r"(" + NUMS + r")(px|rem)?", re.sub(r"\s*!important$", "", ctx.resolve(size_v or "")).strip())
+    px = ctx.px(lm.group(1), lm.group(2)) if lm else None
+    large = bool(px and (px >= 24 or (px >= 18.66 and weight in ("bold", "heavy", "black"))))
+    need = 3 if large else 4.5
+    r = ds_create.contrast(seen, under)
+    inv["contrast"].append({"file": rel, "line": lines_of(fpos), "value": round(r, 2), "need": need, "pass": r >= need,
+                            "fg": fc[0] + (f" @{fmt(fc[1])}" if fc[1] is not None else ""), "bg": under, "tier": tier,
+                            "view": sel.split(",")[0].strip()[:60], "code": f"color: {fv}" + (f"; background: {bv}" if bv else "")})
+
+
 def decls_get(decls, prop):
     return next((v for p, v, _ in decls if p == prop), None)
 
@@ -355,7 +404,8 @@ def breakpoints(rel, lines_of, css, inv, ctx):
         for bm in re.finditer(r"(min|max)-width\s*:\s*(" + NUMS + r")(px|em|rem)|width\s*[<>]=?\s*(" + NUMS + r")(px|em|rem)", m.group(0)):
             num, unit = (bm.group(2), bm.group(3)) if bm.group(2) else (bm.group(4), bm.group(5))
             v = float(num) * (16 if unit in ("em", "rem") else 1)
-            inv["breakpoints"].append({"file": rel, "line": lines_of(m.start()), "value": v, "code": m.group(0).strip()[:160]})
+            edge = bm.group(1) or ("max" if "<" in bm.group(0) else "min")
+            inv["breakpoints"].append({"file": rel, "line": lines_of(m.start()), "value": v, "edge": edge, "code": m.group(0).strip()[:160]})
 
 
 # ---------------------------------------------------------------- extract
@@ -506,6 +556,23 @@ def cmd_extract(args):
         args.exclude = list(args.exclude) + [h for h in system.get("hidden", []) if not h.startswith("view:")]
     sources = read_all(root, args.exclude)
     ctx, default_family = collect(sources)
+    site = site_style(sources, ctx, default_family)
+    ctx.page_bg = site["bg"]
+    # A stylesheet that gives its page its own background (body.blog-page-active, .blog-page) is
+    # read against that background, not the site's.
+    ctx.file_bg = {}
+    for rel, text in sources.items():
+        for css, off, kind, _ in style_chunks(rel, text):
+            for stack, decls in walk_css(strip_css_comments(css), kind):
+                sel = stack[-1] if stack else ""
+                if any(re.match(r"@media\s+print\b", x) for x in stack):
+                    continue
+                if rel in ctx.file_bg or not re.search(r"(?:^|,)\s*(?:body|html)[.\[#][\w-]+|(?:^|,)\s*\.[\w-]*(?:page|layout|screen)(?:-[\w-]+)?\s*(?:,|$)", sel):
+                    continue
+                v = decls_get(decls, "background-color") or decls_get(decls, "background")
+                c = parse_color(COLOR_RE.search(ctx.resolve(v)).group(0)) if v and COLOR_RE.search(ctx.resolve(v)) else None
+                if c and c[1] is None and not re.search(r"gradient|url\(", v):
+                    ctx.file_bg[rel] = c[0]
     inv = defaultdict(list)
     for rel, text in sources.items():
         for css, off, kind, _ in style_chunks(rel, text):
@@ -515,6 +582,16 @@ def cmd_extract(args):
                 scan_block(rel, lines_of, stack, decls, ctx, inv, default_family)
             if kind == "sheet":
                 breakpoints(rel, lines_of, css, inv, ctx)
+
+    # One breakpoint written as max-width 767 and min-width 768 (or 769) is one breakpoint.
+    # A max-width ends where the min-width just above it begins, so it belongs to that one.
+    bcnt = Counter(r["value"] for r in inv["breakpoints"])
+    mins = {r["value"] for r in inv["breakpoints"] if r["edge"] == "min"}
+    for r in inv["breakpoints"]:
+        above = [w for w in mins if r["edge"] == "max" and 0 < w - r["value"] <= 2]
+        near = above or [w for w in bcnt if w != r["value"] and abs(w - r["value"]) <= 2 and bcnt[w] > bcnt[r["value"]]]
+        if near:
+            r["written"], r["value"] = r["value"], max(near, key=lambda w: bcnt[w])
 
     # Tokens and how often they're used.
     usage, used_in = Counter(), defaultdict(set)
@@ -549,7 +626,6 @@ def cmd_extract(args):
     data["files_scanned"] = len(sources)
     data["root_px"] = ctx.root_px
     data["undefined_vars"] = undefined
-    site = site_style(sources, ctx, default_family)
     data["site_style"] = site
     with open(os.path.join(args.out, "inventory.json"), "w") as fh:
         json.dump(data, fh, indent=1)
@@ -613,7 +689,18 @@ def cmd_extract(args):
     md += histogram_md(inv["shadows"], "Shadows")
     md += histogram_md(inv["opacity"], "Opacity values", tol=0.03)
     md += histogram_md(inv["motion"], "Motion")
-    md += histogram_md(inv["breakpoints"], "Breakpoints in px (@media widths)", tol=16)
+    md += histogram_md(inv["breakpoints"], "Breakpoints in px (@media widths)", tol=16,
+                       note="Widths 1–2px apart (max-width: 767px beside min-width: 768px) are counted as one.")
+    cfail = [c for c in inv["contrast"] if not c["pass"]]
+    md += ["## Contrast (WCAG 2.2 AA)", "",
+           f"{len(inv['contrast'])} text colours checked against what they sit on: {len(inv['contrast']) - len(cfail)} pass, {len(cfail)} fail. "
+           "\"same rule\" pairs set both colours together; \"page\" pairs set only the text colour and are checked against the page background, "
+           "so confirm where they actually sit. Text over gradients and images isn't checked.", ""]
+    if cfail:
+        md += ["| Where | Text | On | Ratio | Needs | Pair |", "|---|---|---|---|---|---|"]
+        md += [f"| `{c['file']}:{c['line']}` {c['view']} | {c['fg']} | {c['bg']} | {c['value']}:1 | {c['need']}:1 | {c['tier']} |"
+               for c in sorted(cfail, key=lambda c: (c["tier"] != "same rule", c["value"]))]
+        md.append("")
     with open(os.path.join(args.out, "inventory.md"), "w") as fh:
         fh.write("\n".join(md))
 
@@ -684,7 +771,7 @@ def cmd_audit(args):
             if prop.startswith("@media"):
                 for bm in re.finditer(r"(?:min|max)-width\s*:\s*(" + NUMS + r")(px|em|rem)", prop + val):
                     v = float(bm.group(1)) * (16 if bm.group(2) != "px" else 1)
-                    if bps and v not in bps:
+                    if bps and not any(abs(v - b) <= 2 for b in bps):  # 767 beside 768 is the same breakpoint
                         findings.append((f, ln, "breakpoint", f"{fmt(v)}px not in the breakpoints; nearest {nearest(v, bps)}", t.strip()))
                 continue
             for lm in LEN.finditer(val):

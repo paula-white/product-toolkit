@@ -17,3 +17,8 @@
 .mask { -webkit-mask: linear-gradient(#000 0 0); }
 .icon { background: url("data:image/svg+xml;utf8,<svg fill='%23ff0000'/>"); }
 .glow { left: var(--glow-x); }
+.muted { color: rgba(26, 26, 46, 0.35); font-size: 14px; }
+.badge { color: #fff; background: #3D5AFE; }
+.chip { color: #8A8A99; background: #F4F4F8; font-size: 1.5rem; }
+@media (max-width: 767px) { .card { padding: 8px; } }
+@media (min-width: 768px) { .card { padding: 16px; } }

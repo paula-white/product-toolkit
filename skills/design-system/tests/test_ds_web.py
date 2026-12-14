@@ -107,7 +107,8 @@ class Extract(unittest.TestCase):
             self.assertIn(v, sp)
         self.assertEqual(sorted({r["value"] for r in self.inv["radii"]}), [6.0, 8.0])
         self.assertEqual(sorted(Counter(r["value"] for r in self.inv["motion"])), ["ease 0.2s", "ease-out 0.2s"])
-        self.assertEqual(sorted(r["value"] for r in self.inv["breakpoints"]), [768.0, 1024.0])
+        self.assertEqual(sorted(r["value"] for r in self.inv["breakpoints"]), [768.0, 768.0, 768.0, 1024.0])  # max 767 ends where min 768 begins
+        self.assertEqual([r.get("written") for r in self.inv["breakpoints"] if r.get("written")], [767.0])
         self.assertEqual([r["value"] for r in self.inv["opacity"]], [0.6])  # keyframes left out
 
     def test_page_wears_the_sites_own_look(self):
@@ -121,6 +122,17 @@ class Extract(unittest.TestCase):
             page = fh.read()
         self.assertIn("--dark:#FFFFFF;--light:#1A1A2E;--acc:#3D5AFE", page)
         self.assertIn('class="bench"', page)
+
+    def test_contrast_against_what_text_sits_on(self):
+        by = {c["view"]: c for c in self.inv["contrast"]}
+        self.assertFalse(by[".muted"]["pass"])                   # 35% ink on the white page
+        self.assertEqual(by[".muted"]["tier"], "page")
+        self.assertTrue(by[".badge"]["pass"])                    # white on brand blue, same rule
+        self.assertEqual(by[".badge"]["tier"], "same rule")
+        self.assertEqual(by[".chip"]["need"], 3)                 # 24px is large text: 3:1
+        self.assertTrue(by[".chip"]["pass"])
+        with open(os.path.join(self.out, "index.html")) as fh:
+            self.assertIn("Contrast <em>", fh.read())
 
     def test_runtime_custom_properties_are_not_missing(self):
         self.assertNotIn("--glow-x", self.inv["undefined_vars"])  # set with style.setProperty in Card.jsx
