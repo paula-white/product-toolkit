@@ -231,6 +231,7 @@ class Ctx:
         self.tokens = {}       # "--name" or "$name" -> raw value (first definition)
         self.token_meta = {}   # name -> (file, line, selector)
         self.modes = defaultdict(list)
+        self.token_rooted = {}  # name -> defined at :root / top level (not under a class)
 
     def resolve(self, value, depth=0):
         """var(--x) and $x swapped for their values (recursively), so a spacing token still counts as its number."""
@@ -289,6 +290,17 @@ def host_sel(sel, tag):
     return ", ".join(out)
 
 
+def mask_tokens(value, ctx):
+    """var(--ink) and $ink blanked out when the code defines them, so what's left are the literals.
+    var(--hook, #fff) with --hook undefined keeps its fallback: that #fff is typed in."""
+    def sub(m):
+        if m.group(1) in ctx.tokens:
+            return " "
+        return mask_tokens(m.group(2), ctx) if m.group(2) else m.group(0)
+    v = re.sub(r"var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\((?:[^()]|\([^()]*\))*\))*))?\)", sub, value)
+    return re.sub(r"\$([\w-]+)", lambda m: " " if "$" + m.group(1) in ctx.tokens else m.group(0), v)
+
+
 def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family, host=None):
     """One rule's declarations -> inventory records. host: the custom element a shadow root's styles belong to."""
     stack = [host_sel(p, host) for p in stack]
@@ -309,9 +321,11 @@ def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family, host=None)
             continue
         val = re.sub(r"\s*!important\s*$", "", ctx.resolve(raw))
         code = f"{prop}: {raw}"
-        # Colours: every literal in the value (gradients, borders, shadows included).
-        for cm in COLOR_RE.finditer(val):
-            if prop in ("font-family", "content", "src") or "mask" in prop or "url(" in val[:cm.start()]:
+        # Colours: every literal in the value (gradients, borders, shadows included). A colour reached
+        # through a defined custom property or SCSS variable is a use of that token, not a literal.
+        lit = re.sub(r"\s*!important\s*$", "", ctx.resolve(mask_tokens(raw, ctx)))
+        for cm in COLOR_RE.finditer(lit):
+            if prop in ("font-family", "content", "src") or "mask" in prop or "url(" in lit[:cm.start()]:
                 continue
             c = parse_color(cm.group(0))
             if not c:
@@ -359,11 +373,12 @@ def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family, host=None)
 
     if "font" in font and "font-size" not in font:
         v, pos, code = font["font"]
-        fm = re.search(r"(?:^|\s)(?:(\d{3}|bold|normal|lighter|bolder)\s+)?(?:[\w-]+\s+)*?(" + NUMS + r")(px|rem|em|%)?(?:\s*/\s*\S+)?\s+(.+)$", v)
-        if fm:
-            font["font-size"] = (fm.group(2) + (fm.group(3) or ""), pos, code)
-            font.setdefault("font-weight", (fm.group(1) or "", pos, code))
-            font.setdefault("font-family", (fm.group(4), pos, code))
+        parsed = font_shorthand(v)
+        if parsed:
+            size, weight, family = parsed
+            font["font-size"] = (size, pos, code)
+            font.setdefault("font-weight", (weight or "", pos, code))
+            font.setdefault("font-family", (family, pos, code))
     if "font-size" in font and font["font-size"][0].strip() in ("inherit", "initial", "unset", "revert"):
         del font["font-size"]
     if "font-size" in font:
@@ -384,6 +399,46 @@ def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family, host=None)
         v, pos, code = font["font-family"]
         if first_family(v):
             inv["font_families"].append({"file": rel, "line": lines_of(pos), "value": first_family(v), "code": code[:160]})
+
+
+def font_shorthand(v):
+    """font: [style] [weight] size[/line-height] family -> (size, weight, family), or None.
+    Split at top-level spaces, so clamp(22px, 2vw, 34px) and 12.4cqw stay one size."""
+    toks, depth, cur = [], 0, ""
+    for ch in v.strip():
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if ch.isspace() and depth == 0:
+            if cur:
+                toks.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur:
+        toks.append(cur)
+    for i, t in enumerate(toks):
+        base = re.split(r"/(?![^()]*\))", t)[0]
+        if re.fullmatch(NUMS + r"[a-z%]+", base) or base.startswith(("clamp(", "min(", "max(", "calc(")) or \
+                base in ("xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "smaller", "larger"):
+            if i + 1 >= len(toks) and not base.startswith(("clamp(", "min(", "max(", "calc(")):
+                continue  # nothing after it: not a size followed by a family
+            weight = next((w for w in toks[:i] if re.fullmatch(r"\d{3}|bold|bolder|lighter|normal", w)), None)
+            rest = toks[i + 1:]
+            if rest and rest[0] == "/":
+                rest = rest[2:]  # size / line-height, written with spaces
+            elif rest and rest[0].startswith("/"):
+                rest = rest[1:]  # size /line-height
+            return base, weight, " ".join(rest)
+    return None
+
+
+def area_bg(rel, sel, ctx):
+    """The background of the area a file or selector is named after (BlogHero.css, .nav-pills-blog -> .blog-page's)."""
+    name = os.path.basename(rel).lower()
+    for word, hx in getattr(ctx, "area_bg", {}).items():
+        if name.startswith(word) or re.search(r"(?:^|[-_/])" + word + r"(?:$|[-_.])", rel.lower()) or \
+                re.search(r"(?:^|[\s.-])" + word + r"(?:$|[\s.:-])", sel.lower()):
+            return hx
+    return None
 
 
 def blend(fg, a, bg):
@@ -418,8 +473,10 @@ def pair_check(rel, lines_of, sel, decls, ctx, inv):
             bc = None
         elif not bc:
             return
+        if bc and bc[1] is not None and bc[1] < 0.9:
+            return  # a see-through fill (a glass pill on a hero): what shows through decides, and that isn't in the rule
         tier = "same rule" if bc else "page"
-    page = getattr(ctx, "file_bg", {}).get(rel, ctx.page_bg)
+    page = getattr(ctx, "file_bg", {}).get(rel) or area_bg(rel, sel, ctx) or ctx.page_bg
     under = bc[0] if bc and bc[1] is None else blend(bc[0], bc[1], page) if bc else page
     seen = blend(fc[0], fc[1], under) if fc[1] is not None else fc[0]
     size_v, _ = get("font-size")
@@ -449,7 +506,14 @@ def state_check(rel, lines_of, sel, decls, ctx, inv):
         m = STATE_RE.search(part)
         base = re.sub(r"\s+", " ", STATE_RE.sub("", part)).strip() or "*"
         state = (m.group(1) or ("disabled" if m.group(2) or "disabled" in m.group(0) else None)) if m else None
+        if ":not(:focus-visible)" in part.replace(" ", ""):
+            continue  # :focus:not(:focus-visible) hides the ring for mouse clicks only; keyboard focus keeps it
         if state == "focus-within":
+            # A parent that shows focus for what's inside it (.form:focus-within { border-bottom-width: 2px })
+            shows = {k: v for k, v in props.items() if re.match(r"outline|border|box-shadow|background|text-decoration", k) and not NO_OUTLINE.match(v)}
+            if shows:
+                inv["states"].append({"file": rel, "line": lines_of(pos), "value": "focus-within", "base": base, "view": part[:60],
+                                      "ring": "; ".join(f"{k}: {v}" for k, v in sorted(shows.items())), "code": "; ".join(f"{k}: {v}" for k, v in props.items())[:160]})
             continue
         kill = NO_OUTLINE.match(props.get("outline", "x")) or NO_OUTLINE.match(props.get("outline-width", "x")) or props.get("outline-style") == "none"
         ring = {k: v for k, v in props.items() if k in ("outline", "outline-color", "outline-offset", "outline-width", "box-shadow", "border-color", "text-decoration")
@@ -476,7 +540,8 @@ def state_summary(states, page_bg, file_bg=None):
     removed = []
     for base, rs in by.items():
         kills = [r for r in rs if r.get("removes")]
-        if kills and not has_ring(rs) and not (base.endswith(("input", "textarea", "select")) and any("border-color" in (r.get("ring") or "") for r in rs)):
+        held = any(r["value"] == "focus-within" and (base + " ").startswith(r["base"] + " ") for r in states)  # its parent shows focus
+        if kills and not held and not has_ring(rs) and not (base.endswith(("input", "textarea", "select")) and any("border-color" in (r.get("ring") or "") for r in rs)):
             removed.append(kills[0])
     rings = Counter(r["ring"] for r in states if r["value"] in ("focus", "focus-visible") and r["ring"])
     weak = []
@@ -495,6 +560,16 @@ def state_summary(states, page_bg, file_bg=None):
     hover_cols = Counter(c for r in states if r["value"] == "hover" for c in r.get("colors", []))
     return {"removed": removed, "global_kill": global_kill, "rings": rings, "weak": weak, "hover_only": hover_only,
             "disabled": disabled, "hover_colors": hover_cols, "focus_rules": sum(1 for r in states if r["value"] in ("focus", "focus-visible"))}
+
+
+def simple_selectors(view):
+    """.cs.brand-deputy > .x:hover -> [.cs, .brand-deputy, .x, …]: the pieces a selector exception can name."""
+    return re.findall(r"[.#]?[A-Za-z_][\w-]*|\[[^\]]*\]", view or "")
+
+
+def selector_out(view, patterns):
+    """True when a rule's selector falls under a "selector:" exception (.brand-*, .scene-*)."""
+    return bool(view) and any(fnmatch.fnmatch(view, p) or any(fnmatch.fnmatch(x, p) for x in simple_selectors(view)) for p in patterns)
 
 
 def decls_get(decls, prop):
@@ -694,12 +769,22 @@ def collect(sources):
             for stack, decls in walk_css(css, kind):
                 sel = stack[-1] if stack else ""
                 in_root = sel in ("", ":root", "html", "html, body", ":root, html") or "@media" not in " ".join(stack)
+                # :root, html and top-level definitions are the token; one under a class (.brand-acme,
+                # [data-theme=dark]) overrides it there. Whichever file is read first doesn't decide.
+                rooted = not [p for p in stack if not p.startswith("@")] or bool(
+                    re.fullmatch(r"(?::root|html|:host)(?:\s*,\s*(?::root|html|body|:host))*", sel))
                 for prop, val, pos in decls:
                     if prop.startswith("--") or prop.startswith("$"):
                         meta = (rel, off + line_of(css, pos), sel or "top level")
+                        v = val.replace("!default", "").strip()
                         if prop not in ctx.tokens:
-                            ctx.tokens[prop], ctx.token_meta[prop] = val.replace("!default", "").strip(), meta
-                        elif in_root or True:
+                            ctx.tokens[prop], ctx.token_meta[prop] = v, meta
+                            ctx.token_rooted[prop] = rooted
+                        elif rooted and not ctx.token_rooted.get(prop):
+                            old = ctx.token_meta[prop]
+                            ctx.modes[prop].append({"where": old[2], "value": ctx.tokens[prop]})
+                            ctx.tokens[prop], ctx.token_meta[prop], ctx.token_rooted[prop] = v, meta, True
+                        else:
                             ctx.modes[prop].append({"where": " ".join(stack) or "top level", "value": val})
                 if re.fullmatch(r"html|:root", sel):
                     fs = decls_get(decls, "font-size")
@@ -714,7 +799,7 @@ def collect(sources):
     return ctx, default_family or "system"
 
 
-def site_style(sources, ctx, default_family, hints=None):
+def site_style(sources, ctx, default_family, hints=None, skip=()):
     """How the site itself looks, so the docs page can wear it: page colours, fonts, heading treatment,
     the accent its links and buttons use, and its navigation. Keys are left out when the code doesn't say."""
     from ds_core import hex_to_lab
@@ -732,8 +817,8 @@ def site_style(sources, ctx, default_family, hints=None):
                 if any(p.startswith("@") and not p.startswith("@media screen") for p in stack[:-1]) or not stack:
                     continue
                 sel = stack[-1]
-                if re.search(r":(?:hover|focus|disabled|before|after)", sel):
-                    continue
+                if re.search(r":(?:hover|focus|disabled|before|after)", sel) or (skip and selector_out(sel, skip)):
+                    continue  # states, and rules deliberately outside the system (a case study's client brand)
                 for role, pat in roles:
                     if re.search(pat, sel):
                         seen[role] += [(p, re.sub(r"\s*!important$", "", ctx.resolve(v))) for p, v, _ in decls]
@@ -836,11 +921,13 @@ def cmd_extract(args):
         if default_family == "system" and sans and not sans.startswith(("ui-", "system-ui")):
             default_family = sans  # preflight sets the page in the theme's sans
         hints = dict(tw.page_hints(sources, theme), actions=tw.action_colours(sources, theme))
-    site = site_style(sources, ctx, default_family, hints)
+    site = site_style(sources, ctx, default_family, hints,
+                      [h[9:] for h in (system or {}).get("exceptions", []) + (system or {}).get("hidden", []) if h.startswith("selector:")])
     ctx.page_bg = site["bg"]
     # A stylesheet that gives its page its own background (body.blog-page-active, .blog-page) is
     # read against that background, not the site's.
     ctx.file_bg = {}
+    ctx.area_bg = {}  # "blog" -> its page background
     for rel, text in sources.items():
         for css, off, kind, _ in style_chunks(rel, text):
             for stack, decls in walk_css(strip_css_comments(css), kind):
@@ -853,6 +940,11 @@ def cmd_extract(args):
                 c = parse_color(COLOR_RE.search(ctx.resolve(v)).group(0)) if v and COLOR_RE.search(ctx.resolve(v)) else None
                 if c and c[1] is None and not re.search(r"gradient|url\(", v):
                     ctx.file_bg[rel] = c[0]
+                    # An area with its own background (.blog-page, body.docs-page-active): its components and
+                    # selectors named after it (BlogCard.css, .nav-pills-blog) sit on it too.
+                    am = re.search(r"(?:^|[\s,.])(?:body|html)?\.?([a-z]+)-(?:page|layout|screen)", sel)
+                    if am and am.group(1) not in ctx.area_bg and am.group(1) not in ("main", "app", "site", "full", "default", "base"):
+                        ctx.area_bg[am.group(1)] = c[0]
     # Custom elements: which tag each shadow root's styles belong to, so :host reads as that tag.
     spans = {rel: [(t, c, line_of(text, a), line_of(text, b)) for t, c, a, b in element_spans(rel, text)] for rel, text in sources.items()}
     by_sheet = {}  # Stencil: @Component({ tag, styleUrl }) styles live in their own file
@@ -872,6 +964,21 @@ def cmd_extract(args):
             if kind == "sheet":
                 breakpoints(rel, lines_of, css, inv, ctx)
     twscan = tw.scan(sources, theme, ctx, inv, default_family, {"contrast": ds_create.contrast, "blend": blend}) if theme else None
+
+    # Selector exceptions: rules that are deliberately outside the system inside a shared stylesheet
+    # (case studies wearing a client's brand, recreated product screens). Left out, and counted.
+    sel_out = [h[9:] for h in (system or {}).get("exceptions", []) + (system or {}).get("hidden", []) if h.startswith("selector:")]
+    left_out = Counter()
+    if sel_out:
+        for k in ("colors", "fonts", "spacing", "radii", "shadows", "opacity", "motion", "contrast", "states"):
+            keep = []
+            for r in inv[k]:
+                hit = next((p for p in sel_out if selector_out(r.get("view"), [p])), None)
+                if hit:
+                    left_out[hit] += 1
+                else:
+                    keep.append(r)
+            inv[k] = keep
 
     # One breakpoint written as max-width 767 and min-width 768 (or 769) is one breakpoint.
     # A max-width ends where the min-width just above it begins, so it belongs to that one.
@@ -931,7 +1038,14 @@ def cmd_extract(args):
     hooks = {h["name"] for c in elements for h in c["css_props"]}  # a component's theming API, not missing
     runtime = {m.group(1) for t in sources.values() for m in re.finditer(r"setProperty\(\s*['\"`](--[\w-]+)", t)}
     runtime |= {m.group(1) for t in sources.values() for m in re.finditer(r"['\"](--[\w-]+)['\"]\s*:", t)}  # style={{'--x': 1}}
-    undefined = sorted(n for n in refs if n not in ctx.tokens and n not in runtime and n not in hooks and n != "--js")
+    # CSS a script writes as text (`--ds-primary: ${c}` in a generator, a theme switcher) defines them at runtime.
+    runtime |= {m.group(1) for r, t in sources.items() if r.endswith(SCRIPT_EXT) for m in re.finditer(r"(--[\w-]+)\s*:", t)}
+    runtime |= {m.group(1) for r, t in sources.items() if r.endswith(SCRIPT_EXT) for m in re.finditer(r"['\"`](--[\w-]+)['\"`](?:\s+as\s+\w+)?\s*\]", t)}  # v['--x'] = …, {['--h' as string]: 40}
+    # Names built at runtime from a prefix (v[`--ds-${role}`], k.replace('--', '--site-')): anything under it is set by code.
+    prefixes = {m.group(1) for r, t in sources.items() if r.endswith(SCRIPT_EXT)
+                for m in re.finditer(r"['\"`](--[\w-]*-)(?:\$\{|['\"`])", t) if len(m.group(1)) > 3}
+    undefined = sorted(n for n in refs if n not in ctx.tokens and n not in runtime and n not in hooks and n != "--js"
+                       and not n.endswith("-") and not any(n.startswith(p) for p in prefixes))
 
     os.makedirs(args.out, exist_ok=True)
     data = {k: v for k, v in inv.items()}
@@ -941,6 +1055,7 @@ def cmd_extract(args):
     data["root_px"] = ctx.root_px
     data["undefined_vars"] = undefined
     data["site_style"] = site
+    data["left_out"] = dict(left_out)
     if theme:
         data["tailwind"] = {"version": theme.version, "config": theme.config, "palette": theme.palette}
     st = state_summary(inv["states"], site["bg"], ctx.file_bg)
@@ -975,6 +1090,9 @@ def cmd_extract(args):
         md += ["", "**Used but never defined** (they fall back or break): " + ", ".join(f"`{u}`" for u in undefined)]
     md.append("")
 
+    if left_out:
+        md += ["**Left out as deliberate** (selector exceptions in design-system.json): " +
+               ", ".join(f"`{p}` ({n} values)" for p, n in left_out.most_common()), ""]
     if elements:
         md += ["## Custom elements", "",
                f"{len(elements)} web components. Theming hooks are CSS custom properties a component reads with a fallback "
@@ -1107,6 +1225,16 @@ def cmd_audit(args):
     twv = tw.detect(root, sources)
     theme = tw.Theme(twv, root, ctx, parse_color) if twv else None
     tw_added = defaultdict(set)  # file -> added lines, checked for Tailwind classes after the loop
+    sel_out = [h[9:] for h in ds.get("exceptions", []) + ds.get("hidden", []) if h.startswith("selector:")]
+    out_lines = defaultdict(set)  # file -> lines inside rules that a selector exception covers
+    if sel_out:
+        for rel, text in sources.items():
+            for css, off, kind, _ in style_chunks(rel, text):
+                css = strip_css_comments(css)
+                for stack, decls in walk_css(css, kind):
+                    sel = next((p for p in reversed(stack) if p and not p.startswith("@")), "")
+                    if selector_out(sel, sel_out):
+                        out_lines[rel] |= {off + line_of(css, pos) for _, _, pos in decls}
     css_lines = {}  # script file -> lines that are CSS (css``, styled``, <style> and style="" in templates)
     for rel, text in sources.items():
         if rel.endswith(SCRIPT_EXT):
@@ -1120,6 +1248,8 @@ def cmd_audit(args):
             continue
         if any(part in SKIP_DIRS for part in f.split("/")):
             continue
+        if ln in out_lines.get(f, ()):
+            continue  # a rule a selector exception covers (.brand-* case studies)
         if theme and f in sources:
             tw_added[f].add(ln)
         code = strip_css_comments(t)
