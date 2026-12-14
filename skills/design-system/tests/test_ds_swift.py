@@ -101,6 +101,61 @@ class ExtractTests(unittest.TestCase):
         self.assertTrue(comps["HomeView"]["screen"])
         self.assertGreaterEqual(comps["BookCard"]["uses"], 1)
 
+    def test_components_in_exception_folders_stay_out_of_other(self):
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        system = os.path.join(out, "system.json")
+        with open(os.path.join(FIXTURE, "design-system.json")) as fh:
+            data = json.load(fh)
+        data["exceptions"] = ["*/Motion/*", "Motion/*"]
+        with open(system, "w") as fh:
+            json.dump(data, fh)
+        page = os.path.join(out, "page")
+        os.makedirs(os.path.join(page, "components"))
+        import base64  # a 1×1 picture: components show once photographed
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
+        for n in ("BookCard", "StreakGlow"):
+            with open(os.path.join(page, "components", n + ".png"), "wb") as fh:
+                fh.write(png)
+        res = run("extract", FIXTURE, "--out", page, "--system", system)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        with open(os.path.join(page, "index.html")) as fh:
+            html = fh.read()
+        self.assertIn('data-c="BookCard"', html)
+        self.assertNotIn('data-c="StreakGlow"', html)   # Motion/ is outside the system: not under Other
+        self.assertNotIn('href="#c-StreakGlow"', html)   # nor linked to from a panel that isn't there
+
+    def test_usage_written_from_the_code(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("core", os.path.join(os.path.dirname(__file__), "..", "scripts", "ds_core.py"))
+        core = importlib.util.module_from_spec(spec); spec.loader.exec_module(core)
+        view = {"name": "HitCard", "kind": "view", "params": [{"name": "affirmation", "type": "Affirmation", "default": ""},
+                                                               {"name": "compact", "type": "Bool", "default": "false"}]}
+        self.assertEqual(core.usage_snippet(view, "ios"), "HitCard(affirmation: affirmation)")
+        mod = {"name": "LineReveal", "kind": "modifier", "params": [{"name": "progress", "type": "Double", "default": ""}]}
+        self.assertEqual(core.usage_snippet(mod, "ios"), ".modifier(LineReveal(progress: progress))")
+        self.assertEqual(core.usage_snippet({"name": "PressStyle", "kind": "style", "params": []}, "ios"), ".buttonStyle(PressStyle())")
+        badge = {"name": "Badge", "kind": "component", "params": [{"name": "label", "type": "string", "default": ""},
+                 {"name": "tone", "type": "Tone", "default": "'neutral'"}], "variants": [{"enum": "tone", "cases": ["neutral", "success"]}]}
+        self.assertEqual(core.usage_snippet(badge, "web"), '<Badge label={label} tone="neutral" />')
+
+    def test_component_health_check(self):
+        import importlib.util, html
+        spec = importlib.util.spec_from_file_location("core", os.path.join(os.path.dirname(__file__), "..", "scripts", "ds_core.py"))
+        core = importlib.util.module_from_spec(spec); spec.loader.exec_module(core)
+        P = lambda *ns, t="String": [{"name": n, "type": t, "default": ""} for n in ns]
+        comps = [{"name": "GlassBar", "uses": 2, "doc": "Controls on glass.", "params": P("controls", "size")},
+                 {"name": "MaterialBar", "uses": 1, "doc": "", "params": P("controls", "size")},
+                 {"name": "Kinetic", "uses": 0, "doc": "Moving wordmark.", "params": []},
+                 {"name": "Toggly", "uses": 3, "doc": "x", "params": P("a", "b", "c", t="Bool")}]
+        fams = [("Bars", {"members": ["GlassBar", "MaterialBar", "Toggly"]})]
+        found = {k: v for k, v, _ in core.component_findings(comps, fams, html.escape, "ios")}
+        self.assertIn("<code>Kinetic</code>", found["Unused"])
+        self.assertIn("<code>GlassBar</code> and <code>MaterialBar</code>", found["Lookalikes"])
+        self.assertIn("<code>Toggly</code> has 3 on/off inputs", found["Switches"])
+        self.assertIn("<code>MaterialBar</code>", found["Undocumented"])
+        self.assertIn("<code>Kinetic</code>", found["Families"])          # in no family
+
     def test_token_pointing_at_a_sibling_resolves(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ds", os.path.join(os.path.dirname(__file__), "..", "scripts", "ds_swift.py"))

@@ -27,8 +27,9 @@ When a brand colour can't do a job (neon yellow as text on white, navy on black)
 1. **Discover.** Reads the codebase and inventories every colour, type size, spacing value, corner radius, shadow, opacity and animation, with the file and line for each. It finds the tokens you already have and measures how much they're actually used. Read-only.
 2. **Review.** Claude turns the inventory into a proposed system: scales taken from what the product already uses most, plus the places that are deliberately outside the system. You decide; nothing is applied until you agree.
 3. **Document.** Writes the agreed system down: tokens in the code, `design-system.json` for the rules, and a docs page with every foundation and component.
-4. **Maintain.** Checks new code against the agreed system and flags hardcoded values, with the nearest token to use instead. Only looks at lines that changed.
-5. **Refactor.** Only when you ask, one screen at a time.
+4. **Publish.** Turns the agreed system into what code and AI agents read: W3C `tokens.json`, and rules for Claude Code, Cursor and other agents, written into your `CLAUDE.md` or `AGENTS.md` if you want. The page to share is the design system page from Discover.
+5. **Maintain.** Checks new code against the agreed system and flags hardcoded values, with the nearest token to use instead. Only looks at lines that changed.
+6. **Refactor.** Only when you ask, one screen at a time.
 
 Rules that live in your head can live in the system too: name a primary colour, or keep a colour for one job (say, an animated background) and the audit flags it anywhere else.
 
@@ -78,6 +79,11 @@ python3 scripts/ds_web.py audit path/to/site --tokens path/to/site/design-system
 
 `audit` exits with 1 when it finds something, so it can run in a pre-commit hook or CI.
 
+```bash
+# Publish the agreed system: tokens.json and agent rules (optionally into CLAUDE.md)
+python3 scripts/ds_publish.py path/to/app --out ds-tokens --agents path/to/app/CLAUDE.md
+```
+
 ## Supported
 
 | | Create (from a seed) | Extract and audit (from code) |
@@ -96,6 +102,7 @@ scripts/ds_create.py Builds a system from a seed (no code needed)
 scripts/ds_swift.py SwiftUI scanner and audit
 scripts/ds_web.py   Web scanner and audit (CSS, React, HTML, web components)
 scripts/ds_tailwind.py Tailwind: the theme and utility classes, for ds_web.py
+scripts/ds_publish.py The agreed system as W3C tokens and agent rules
 scripts/ds_core.py  Shared: colour maths, drift, the docs page
 templates/          seed.json, design-system.json, DESIGN-SYSTEM.md, brand.json to start from
 examples/           Output generated from the sample app

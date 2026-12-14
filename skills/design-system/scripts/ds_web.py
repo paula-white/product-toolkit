@@ -750,6 +750,181 @@ def scan_elements(sources, ctx, system, hidden_views=()):
     return found
 
 
+# ---------------------------------------------------------------- React components
+
+JSX_EXT = (".jsx", ".tsx", ".js")
+COMPONENT_RE = re.compile(
+    r"^[ \t]*(export\s+(?:default\s+)?)?(?:"
+    r"function\s+([A-Z]\w*)\s*(?:<[^>(]*>)?\s*\("
+    r"|(?:const|let)\s+([A-Z]\w*)\s*(:[^=\n]+)?=\s*(?:(?:React\.)?(?:memo|forwardRef)\s*(?:<[^>]*>)?\(\s*)*"
+    r"(?:function\s*\w*\s*)?(?:async\s*)?(?:<[^>(]*>)?\()", re.M)
+PAGE_PATH = re.compile(r"(?:^|/)(?:pages|routes|views|screens)/(?!(?:.*/)?(?:components|ui|parts|partials|widgets)/)|(?:^|/)app/(?:.*/)?(?:page|layout)\.[jt]sx?$")
+PAGE_SUFFIX = ("Page", "Screen", "Route", "Layout")
+
+
+def close_of(text, i, o="(", c=")"):
+    """Index of the bracket closing the one opened just before i."""
+    depth = 1
+    while i < len(text) and depth:
+        depth += (text[i] == o) - (text[i] == c)
+        i += 1
+    return i - 1
+
+
+def top_split(s, sep=","):
+    """Split at sep outside brackets, quotes and generics."""
+    out, depth, cur, q = [], 0, "", None
+    for i, ch in enumerate(s):
+        if q:
+            q = None if ch == q else q
+        elif ch in "'\"`":
+            q = ch
+        elif ch in "([{<":
+            depth += 1
+        elif ch in ")]}" or (ch == ">" and s[i - 1:i] != "="):  # => in a function type isn't a bracket
+            depth -= 1
+        if ch in sep and depth == 0 and not q:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [x.strip() for x in out + [cur] if x.strip()]
+
+
+def type_members(text, name):
+    """{prop: (type, optional)} from `interface Name {…}` or `type Name = {…}` in the same file."""
+    m = re.search(r"(?:interface\s+" + re.escape(name) + r"\b[^{]*|type\s+" + re.escape(name) + r"\s*=\s*[^{;]*?)\{", text)
+    if not m:
+        return {}
+    return block_members(text[m.end():close_of(text, m.end(), "{", "}")])
+
+
+def block_members(block):
+    out = {}
+    for part in top_split(block, ";\n"):
+        mm = re.match(r"(?:readonly\s+)?(['\"]?)([\w-]+)\1(\?)?\s*:\s*(.+)$", re.sub(r"/\*.*?\*/|//[^\n]*", "", part, flags=re.S).strip(), re.S)
+        if mm:
+            out[mm.group(2)] = (" ".join(mm.group(4).split()).rstrip(",;"), bool(mm.group(3)))
+    return out
+
+
+def literal_union(t, text):
+    """'primary' | 'ghost' -> [primary, ghost]; follows one type alias in the same file."""
+    if re.fullmatch(r"[A-Z]\w*", t or ""):
+        am = re.search(r"type\s+" + t + r"\s*=\s*([^;\n]+(?:\n\s*\|[^;\n]+)*)", text)
+        t = am.group(1) if am else t
+    parts = [x.strip() for x in (t or "").strip().lstrip("|").split("|")]
+    lits = [re.fullmatch(r"['\"]([\w-]+)['\"]", x) for x in parts]
+    return [x.group(1) for x in lits] if len(parts) > 1 and all(lits) else []
+
+
+def scan_react(sources, ctx, system, hidden_views=()):
+    """React (and Preact, Solid) function components as components: their props (destructured, typed or both),
+    variants (string-literal union props, and values written where they're used), the JSDoc above them,
+    tokens they use, which other components they're built from and where they're used. Pages are screens."""
+    cfg = (system or {}).get("components", {})
+    screens = set(cfg.get("screens", []))
+    family_of = {m: fam for fam, v in cfg.items() if isinstance(v, dict) for m in v.get("members", [])}
+    found = []
+    for rel, text in sources.items():
+        if not rel.endswith(JSX_EXT) or "<" not in text:
+            continue
+        for m in COMPONENT_RE.finditer(text):
+            name = m.group(2) or m.group(3)
+            if name in hidden_views:
+                continue
+            pclose = close_of(text, m.end())
+            params = text[m.end():pclose]
+            after = re.match(r"\s*(?::\s*[^={]+?)?\s*(=>)?\s*", text[pclose + 1:])
+            b = pclose + 1 + after.end()
+            if b >= len(text) or text[b] not in "{(<":
+                continue
+            end = (brace_end(text, b) if text[b] == "{" else close_of(text, b + 1) + 1 if text[b] == "(" else
+                   (text.find(";\n", b) + 1 or len(text)))
+            body = text[b:end]
+            if not re.search(r"<(?:[A-Za-z][\w.]*|>)[\s\S]*?(?:/>|</)", body):
+                continue  # not a component: a helper or hook that happens to be capitalised
+            # Props: destructured names and defaults, and the type they're declared with.
+            first = (top_split(params) or [""])[0]
+            destr, typed = {}, {}
+            inner, ptype = None, None
+            if first.startswith("{"):
+                ce = close_of(first, 1, "{", "}")
+                inner = first[1:ce]
+                tm = re.match(r"\s*:\s*([\s\S]+)$", first[ce + 1:])
+                ptype = tm.group(1) if tm else None
+            elif first:
+                tm = re.match(r"\w+\s*:\s*([\s\S]+)$", first)
+                ptype = tm.group(1) if tm else None
+            if inner is not None:
+                for d in top_split(inner):
+                    if d.startswith("..."):
+                        continue
+                    dd = re.match(r"([\w$]+)\s*(?::\s*[\w$]+)?\s*(?:=\s*([\s\S]+))?$", d)
+                    if dd:
+                        destr[dd.group(1)] = (dd.group(2) or "").strip()
+            fc = re.search(r"<\s*([A-Z]\w*)\s*>", m.group(4) or "")
+            ptype = (ptype or (fc.group(1) if fc else "")).strip()
+            if ptype.startswith("{"):
+                typed = block_members(ptype[1:close_of(ptype, 1, "{", "}")])
+            else:
+                for tn in re.findall(r"[A-Z]\w*", ptype.split("<")[0]):
+                    typed.update(type_members(text, tn))
+            names = list(dict.fromkeys(list(typed) + list(destr)))
+            plist, variants = [], []
+            for n in names:
+                t, opt = typed.get(n, ("", True))
+                default = destr.get(n, "")
+                plist.append({"name": n, "type": t, "default": default[:40] or ("" if (t and not opt) else "–")})
+                cases = literal_union(t, text)
+                if cases:
+                    variants.append({"enum": n, "cases": cases})
+            desc, _ = jsdoc(text, m.start() + len(m.group(0)) - len(m.group(0).lstrip()))
+            tokens = sorted({"root." + n for n in re.findall(r"var\(\s*(--[\w-]+)", body) if n in ctx.tokens})
+            # A page is a route's main component, not every helper defined in its file.
+            main = "default" in (m.group(1) or "") or name.lower() == os.path.splitext(os.path.basename(rel))[0].lower().replace("-", "")
+            page = name in screens or (name not in family_of and (name.endswith(PAGE_SUFFIX) or name == "App" or
+                                                                  (bool(PAGE_PATH.search(rel)) and main)))
+            found.append({"name": name, "file": rel, "line": line_of(text, m.start()), "kind": "component",
+                          "private": not m.group(1), "doc": desc, "params": plist, "variants": variants, "tokens": tokens,
+                          "screen": page, "family": family_of.get(name), "span": (rel, m.start(), end)})
+    # One name defined twice (a page's local Card and a shared Card): keep the exported one.
+    by = {}
+    for c in found:
+        if c["name"] not in by or (by[c["name"]]["private"] and not c["private"]):
+            by[c["name"]] = c
+    found = list(by.values())
+    for c in found:
+        uses, where = 0, set()
+        pat = re.compile(r"<" + re.escape(c["name"]) + r"(?![\w.])([^>]*)")
+        for rel, text in sources.items():
+            if not rel.endswith(JSX_EXT + (".mdx", ".astro")):
+                continue
+            for um in pat.finditer(text):
+                if c["span"][0] == rel and c["span"][1] <= um.start() < c["span"][2]:
+                    continue
+                encl = [x for x in found if x["span"][0] == rel and x["span"][1] <= um.start() < x["span"][2]]
+                uses += 1
+                where.add(encl[0]["name"] if encl else os.path.basename(rel))
+                for v in c["variants"]:  # <Button variant="ghost">
+                    am = re.search(r"\b" + re.escape(v["enum"]) + r"=['\"{]+([\w-]+)", um.group(1))
+                    if am and am.group(1) not in v["cases"]:
+                        v["cases"].append(am.group(1))
+        c["uses"], c["used_in"] = uses, sorted(where)
+        own = sources[c["span"][0]][c["span"][1]:c["span"][2]]
+        c["built_from"] = sorted(x["name"] for x in found if x is not c and re.search(r"<" + re.escape(x["name"]) + r"(?![\w.])", own))
+    for c in found:
+        c.pop("span")
+    return found
+
+
+def scan_components(sources, ctx, system, hidden_views=()):
+    """Every component the web code defines: custom elements, then React components."""
+    els = scan_elements(sources, ctx, system, hidden_views)
+    taken = {c["name"] for c in els}
+    return els + [c for c in scan_react(sources, ctx, system, hidden_views) if c["name"] not in taken]
+
+
 # ---------------------------------------------------------------- extract
 
 def read_all(root, exclude):
@@ -806,7 +981,7 @@ def site_style(sources, ctx, default_family, hints=None, skip=()):
     import math
     seen = defaultdict(list)  # role -> [(prop, value)]
     roles = [("base", r"(?:^|,)\s*(?:html|body|:root|#root|#app|\.app|main)\s*(?:,|$)"),
-             ("heading", r"(?:^|[\s,>])(?:h1|h2|h3|\.(?:title|heading|headline)[\w-]*)\b"),
+             ("heading", r"(?:^|[\s,>])(?:h1|h2|h3|\.(?:title|heading|headline|display)[\w-]*)\b"),
              ("action", r"(?:^|[\s,>])(?:a|button|\.btn[\w-]*|\.button[\w-]*|\.cta[\w-]*|\.link[\w-]*)(?![\w-])"),
              ("nav_active", r"(?:nav|navbar|navigation|menu|sidebar|tab)[\w-]*[^,]*(?:\.active|\.is-active|\.current|\[aria-current|\.selected)"),
              ("nav_link", r"(?:nav|navbar|navigation|menu|sidebar)[\w-]*\s+a\b|\.nav-(?:link|item|pill)[\w-]*"),
@@ -845,8 +1020,13 @@ def site_style(sources, ctx, default_family, hints=None, skip=()):
     out["body_font"] = first_family(fam) if fam and first_family(fam) else hints.get("body_font") or default_family
     hf = first("heading", "font-family")
     out["heading_font"] = first_family(hf) if hf and first_family(hf) else out["body_font"]
-    w = weight_name(first("heading", "font-weight") or "")
-    out["heading_weight"] = WEIGHTS.get(w, 600) if w else 600
+    hw = (first("heading", "font-weight") or "").strip()
+    w = weight_name(hw)
+    # A variable font's own weight (880) is kept as written: rounding it to a named weight changes the face.
+    out["heading_weight"] = int(hw) if re.fullmatch(r"[1-9]\d{2}", hw) else (WEIGHTS.get(w, 600) if w else 600)
+    fv = first("heading", "font-variation-settings")
+    if fv and fv.strip() != "normal" and re.fullmatch(r"(?:\s*['\"]\w{4}['\"]\s+" + NUMS + r"\s*,?)+", fv):
+        out["heading_variation"] = fv.strip()
     out["heading_transform"] = first("heading", "text-transform") if first("heading", "text-transform") in ("uppercase", "lowercase", "capitalize") else "none"
     ls = first("heading", "letter-spacing")
     out["heading_tracking"] = ls if ls and re.fullmatch(NUMS + r"(em|px|rem)?", ls) else "normal"
@@ -869,6 +1049,15 @@ def site_style(sources, ctx, default_family, hints=None, skip=()):
                     c = parse_color(m.group(0))
                     if c and c[1] is None and chroma(c[0]) > 12:
                         lit[c[0]] += 1
+            # A site built on tokens: the colour token it uses most (var(--p) ×36) before raw codes,
+            # which a case study or an illustration can outnumber.
+            refs = Counter(m.group(1) for t in sources.values() for m in re.finditer(r"var\(\s*(--[\w-]+)", t))
+            for name, _ in refs.most_common():
+                h = colour(ctx.resolve(ctx.tokens.get(name, "")))
+                if h and ok(h) and chroma(h) > 12:
+                    pool = [h]
+                    break
+        if not pool:
             pool = [h for h, n in lit.most_common() if ok(h) and n >= 3]
         out["accent"] = pool[0] if pool else out["fg"]
         nb = colour(first("nav", "background-color", "background"))
@@ -1034,8 +1223,8 @@ def cmd_extract(args):
                                   "code": f"{name}: {raw}"[:160], "kind": kind, "doc": "", "resolved": resolved,
                                   "selector": sel, "modes": ctx.modes.get(name, [])})
     hidden_views = {h[5:] for h in (system or {}).get("hidden", []) if h.startswith("view:")}
-    elements = scan_elements(sources, ctx, system, hidden_views)
-    hooks = {h["name"] for c in elements for h in c["css_props"]}  # a component's theming API, not missing
+    elements = scan_components(sources, ctx, system, hidden_views)
+    hooks = {h["name"] for c in elements for h in c.get("css_props", [])}  # a component's theming API, not missing
     runtime = {m.group(1) for t in sources.values() for m in re.finditer(r"setProperty\(\s*['\"`](--[\w-]+)", t)}
     runtime |= {m.group(1) for t in sources.values() for m in re.finditer(r"['\"](--[\w-]+)['\"]\s*:", t)}  # style={{'--x': 1}}
     # CSS a script writes as text (`--ds-primary: ${c}` in a generator, a theme switcher) defines them at runtime.
@@ -1093,6 +1282,22 @@ def cmd_extract(args):
     if left_out:
         md += ["**Left out as deliberate** (selector exceptions in design-system.json): " +
                ", ".join(f"`{p}` ({n} values)" for p, n in left_out.most_common()), ""]
+    react = [c for c in elements if not c.get("tag")]
+    elements = [c for c in elements if c.get("tag")]
+    if react:
+        comps, pages = [c for c in react if not c["screen"]], [c for c in react if c["screen"]]
+        md += ["## Components", "",
+               f"{len(comps)} components and {len(pages)} pages. Variants are props typed as a set of strings, "
+               "plus values written where the component is used.", "",
+               "| Component | Props | Variants | Tokens | Built from | Uses |", "|---|---|---|---|---|---|"]
+        for c in sorted(comps, key=lambda c: (-c["uses"], c["name"])):
+            md.append(f"| {c['name']} `{c['file']}:{c['line']}`{' (not exported)' if c['private'] else ''} | "
+                      f"{', '.join(p['name'] for p in c['params']) or '–'} | "
+                      f"{'; '.join(v['enum'] + ': ' + ', '.join(v['cases']) for v in c['variants']) or '–'} | "
+                      f"{', '.join('`' + t.split('.', 1)[1] + '`' for t in c['tokens']) or '–'} | {', '.join(c['built_from']) or '–'} | {c['uses']} |")
+        if pages:
+            md += ["", "**Pages:** " + ", ".join(f"{c['name']} (`{c['file']}`)" for c in pages)]
+        md.append("")
     if elements:
         md += ["## Custom elements", "",
                f"{len(elements)} web components. Theming hooks are CSS custom properties a component reads with a fallback "

@@ -73,7 +73,7 @@ class Extract(unittest.TestCase):
         self.assertIn(("[data-theme=\"dark\"]", "#FFFFFF"), [(m["where"], m["value"]) for m in defs["root.--ink"]["modes"]])
         self.assertEqual(defs["root.--brand"]["resolved"], "#3D5AFE")  # :root wins over .brand-acme, read earlier
         use = self.inv["token_usage"]
-        self.assertEqual(use["root.--brand"]["uses"], 5)  # .btn background, its focus ring, two in <x-button>, .search:focus-within
+        self.assertEqual(use["root.--brand"]["uses"], 6)  # .btn background, its focus ring, two in <x-button>, .search:focus-within, Badge
         self.assertNotIn("root.--space-4", use)  # defined, never used
         self.assertEqual(self.inv["undefined_vars"], ["--missing-token"])
 
@@ -175,8 +175,25 @@ class Extract(unittest.TestCase):
         self.assertEqual((pair["fg"], pair["bg"], pair["tier"]), ("#FFFFFF", "#3D5AFE", "same rule"))  # fallbacks resolve
         self.assertIn("x-button button", self.inv["state_summary"]["hover_only"])  # :host(:hover) with no focus style
 
+    def test_react_components(self):
+        by = {c["name"]: c for c in self.inv["components"] if not c.get("tag")}
+        self.assertEqual(set(by), {"Card", "Badge", "Stat", "Home"})    # makeLabel returns no JSX: not a component
+        badge = by["Badge"]
+        self.assertEqual(badge["doc"], "A small label for status.")
+        self.assertEqual([(p["name"], p["default"]) for p in badge["params"]],
+                         [("label", ""), ("tone", "'neutral'"), ("size", "'md'"), ("onClick", "–"), ("icon", "–")])
+        self.assertEqual(badge["params"][3]["type"], "(e: MouseEvent) => void")  # => inside a type isn't a bracket
+        self.assertEqual(badge["variants"], [{"enum": "tone", "cases": ["neutral", "success", "warning"]},  # type, then markup
+                                             {"enum": "size", "cases": ["sm", "md"]}])
+        self.assertEqual(badge["tokens"], ["root.--brand"])
+        self.assertEqual((badge["uses"], badge["used_in"]), (2, ["Home", "Stat"]))
+        self.assertEqual(by["Stat"]["built_from"], ["Badge", "Card"])
+        self.assertTrue(by["Stat"]["private"])
+        self.assertTrue(by["Home"]["screen"])                       # a route's main component is a page
+        self.assertFalse(by["Stat"]["screen"])                      # a helper in a page file isn't
+
     def test_custom_elements_are_components(self):
-        by = {c["tag"]: c for c in self.inv["components"]}
+        by = {c["tag"]: c for c in self.inv["components"] if c.get("tag")}
         self.assertEqual(set(by), {"x-button", "app-card"})
         btn, card = by["x-button"], by["app-card"]
         self.assertEqual(btn["name"], "XButton")
@@ -197,7 +214,14 @@ class Extract(unittest.TestCase):
 
     def test_theming_hooks_are_not_missing_and_show_on_the_page(self):
         self.assertEqual(self.inv["undefined_vars"], ["--missing-token"])
-        with open(os.path.join(self.out, "index.html")) as fh:
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        os.makedirs(os.path.join(out, "components"))
+        import base64  # photographed, so the components show
+        with open(os.path.join(out, "components", "XButton.png"), "wb") as fh:
+            fh.write(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="))
+        subprocess.run([sys.executable, SCRIPT, "extract", FIXTURE, "--out", out], check=True, capture_output=True)
+        with open(os.path.join(out, "index.html")) as fh:
             page = fh.read()
         self.assertIn('data-c="XButton"', page)
         self.assertIn("Theming hooks", page)
@@ -233,6 +257,96 @@ class Extract(unittest.TestCase):
         self.assertIn("browser text-size setting", page)
         self.assertNotIn("Dynamic Type", page)
         self.assertNotIn("SF Pro", page.split("<body")[1])
+
+
+class PageMenu(unittest.TestCase):
+    def test_design_and_components_stacked_with_their_own_menus(self):
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        subprocess.run([sys.executable, SCRIPT, "extract", FIXTURE, "--out", out], check=True, capture_output=True)
+        with open(os.path.join(out, "index.html")) as fh:
+            page = fh.read()
+        self.assertIn('<div class="grp" data-view="design"><a class="gh" href="#overview"', page)
+        self.assertIn('<div class="grp" data-view="components"><a class="gh" href="#components"', page)
+        self.assertNotIn('class="seg"', page)
+        self.assertIn("Add a component gallery for the design system", page)   # components, no pictures: how to add them
+        self.assertIn("photographs each component in the browser", page)
+        self.assertNotIn('class="ct"', page)          # no blank cards until the gallery step is done
+        self.assertIn('<table class="ctab">', page)    # but a table of them, to read against the audit
+        self.assertIn('<a href="#c-Badge" data-c="Badge">Badge</a>', page)   # each row opens its page
+        self.assertIn('class="cd" data-c="Badge"', page)
+
+    def test_no_components_says_what_it_looks_for(self):
+        repo, out = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        self.addCleanup(shutil.rmtree, out)
+        with open(os.path.join(repo, "site.css"), "w") as fh:
+            fh.write(":root { --ink: #111111; } body { color: var(--ink); padding: 16px; }\n")
+        subprocess.run([sys.executable, SCRIPT, "extract", repo, "--out", out], check=True, capture_output=True)
+        with open(os.path.join(out, "index.html")) as fh:
+            page = fh.read()
+        self.assertIn("No components yet.", page)
+        self.assertIn("React components and web components", page)
+
+
+class OneLogo(unittest.TestCase):
+    def build(self, files, brand=None):
+        repo, out = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        self.addCleanup(shutil.rmtree, out)
+        for rel, body in files.items():
+            os.makedirs(os.path.dirname(os.path.join(repo, rel)) or repo, exist_ok=True)
+            with open(os.path.join(repo, rel), "w") as fh:
+                fh.write(body)
+        cmd = [sys.executable, SCRIPT, "extract", repo, "--out", out]
+        if brand:
+            with open(os.path.join(repo, "brand.json"), "w") as fh:
+                json.dump(brand, fh)
+            cmd += ["--brand", os.path.join(repo, "brand.json")]
+        subprocess.run(cmd, check=True, capture_output=True)
+        with open(os.path.join(out, "index.html")) as fh:
+            return fh.read()
+
+    def test_logo_image_replaces_the_name(self):
+        page = self.build({"site.css": "body { color: #111111; }", "index.html": "<title>Acme · Home</title>",
+                           "public/site-logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>", "public/favicon.svg": "<svg/>"})
+        self.assertEqual(page.count('class="logo"'), 1)            # one logo, in the menu
+        self.assertIn('src="logo.svg"', page)
+        self.assertNotIn('<div class="wm">', page)
+        self.assertNotIn('class="sub"', page)
+        self.assertIn('alt="Acme"', page)
+
+    def test_favicon_is_not_a_logo_and_a_wordmark_wins(self):
+        page = self.build({"site.css": "body { color: #111111; }", "index.html": "<title>Acme</title>", "public/favicon.svg": "<svg/>"})
+        self.assertNotIn('class="logo"', page)
+        self.assertIn('<div class="wm"><span>Acme</span></div>', page)
+        page = self.build({"site.css": "body { color: #111111; }", "public/logo.svg": "<svg/>"}, {"wordmark": ["acme", "co"]})
+        self.assertNotIn('class="logo"', page)                      # the brand's wordmark is the logo
+        self.assertIn("<span>acme</span><span>co</span>", page)
+
+
+class SiteLook(unittest.TestCase):
+    def test_display_class_variable_weight_and_token_accent(self):
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        with open(os.path.join(repo, "site.css"), "w") as fh:
+            fh.write(":root { --p: #2B35F0; --ink: #0B0B0C; --display: 'Archivo', sans-serif; --dwt: 880; }\n"
+                     "body { color: var(--ink); background: #FFFFFF; }\n"
+                     ".display { font-family: var(--display); font-weight: var(--dwt); font-variation-settings: 'wdth' 125;"
+                     " text-transform: uppercase; letter-spacing: -0.05em; }\n"
+                     ".tag { background: var(--p); } .chip { color: var(--p); } .rule { border-color: var(--p); }\n"
+                     ".brand-acme .hero { background: #4429BA; } .brand-acme .q { color: #4429BA; }\n"
+                     ".brand-acme .k { color: #4429BA; } .brand-acme .z { border-color: #4429BA; }\n")
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        subprocess.run([sys.executable, SCRIPT, "extract", repo, "--out", out], check=True, capture_output=True)
+        with open(os.path.join(out, "inventory.json")) as fh:
+            st = json.load(fh)["site_style"]
+        self.assertEqual((st["heading_font"], st["heading_weight"], st["heading_variation"]), ("Archivo", 880, "'wdth' 125"))
+        self.assertEqual((st["heading_transform"], st["heading_tracking"]), ("uppercase", "-0.05em"))
+        self.assertEqual(st["accent"], "#2B35F0")   # its most-used colour token, not the raw purple that appears more often
+        with open(os.path.join(out, "index.html")) as fh:
+            self.assertIn("family=Archivo:wdth,wght@125,880", fh.read())
 
 
 class SelectorExceptions(unittest.TestCase):

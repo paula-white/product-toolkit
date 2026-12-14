@@ -264,6 +264,128 @@ def bench_html(key, cnt, extra="", decision=None):
             f'<span class="dim">You have {have}.</span><span>{verdict}{extra}</span></p>')
 
 
+def product_name(root, platform):
+    """What the product calls itself: the site's <title> (before · | – -), or the app's display name. None if not found."""
+    if platform == "web":
+        for rel in ("index.html", "public/index.html", "src/index.html", "app/index.html"):
+            p = os.path.join(root, rel)
+            if os.path.exists(p):
+                with open(p, encoding="utf-8", errors="replace") as fh:
+                    m = re.search(r"<title>\s*([^<]+?)\s*</title>", fh.read(), re.I)
+                if m:
+                    return re.split(r"\s+[·|–—-]\s+", H.unescape(m.group(1)))[0].strip() or None
+        return None
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.endswith((".xcassets",))]
+        for f in files:
+            if f == "Info.plist" or f.endswith(".pbxproj"):
+                with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
+                    m = re.search(r"(?:CFBundleDisplayName</key>\s*<string>|INFOPLIST_KEY_CFBundleDisplayName = \"?)([^<\";]+)", fh.read())
+                if m and "$(" not in m.group(1):
+                    return m.group(1).strip()
+    return None
+
+
+def find_logo(root, platform, brand):
+    """The product's logo image: the brand file's, else a logo/site-logo image near the top of public/ or assets/.
+    Favicons and app icons aren't logos. Folders of logos (other companies') are skipped."""
+    if brand.get("logo"):
+        p = os.path.join(root, brand["logo"]) if not os.path.isabs(brand["logo"]) else brand["logo"]
+        return p if os.path.exists(p) else None
+    if platform == "ios":
+        return None  # an app's icon isn't its logo; its wordmark comes from the brand file
+    cands = []
+    for base in ("public", "static", "assets", "src/assets", "app/assets", "images", "public/images", "src/images"):
+        b = os.path.join(root, base)
+        if not os.path.isdir(b):
+            continue
+        for f in os.listdir(b):
+            stem, ext = os.path.splitext(f.lower())
+            if ext not in (".svg", ".png", ".webp", ".jpg", ".jpeg") or not os.path.isfile(os.path.join(b, f)):
+                continue
+            if re.fullmatch(r"(?:site[-_]?)?logo(?:[-_](?:full|main|primary|wordmark|horizontal|dark|light|color|colour))?|wordmark|brand[-_]?logo", stem):
+                cands.append((0 if "full" in stem or "wordmark" in stem or "horizontal" in stem else 1, ext != ".svg", base.count("/"), os.path.join(b, f)))
+    return sorted(cands)[0][3] if cands else None
+
+
+def component_findings(comps, fams, e, platform):
+    """A health check for components, like the design one: what's unused, what looks like one component twice,
+    what's hard to use or to find. Each is a question as much as a fault."""
+    out = []
+    unused = sorted(c["name"] for c in comps if c["uses"] == 0)
+    if unused:
+        out.append(("Unused", f"{len(unused)} defined and never used: " + ", ".join(f"<code>{e(n)}</code>" for n in unused[:12])
+                    + (f" and {len(unused) - 12} more" if len(unused) > 12 else "") + (". Delete it, or use it." if len(unused) == 1 else ". Delete them, or use them."), "warn"))
+    ins = {c["name"]: frozenset(p["name"] for p in c["params"]) for c in comps if len(c["params"]) >= 2}
+    names = sorted(ins)
+    alike = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if ins[a] == ins[b]]
+    if alike:
+        out.append(("Lookalikes", f"{len(alike)} pair{'s' if len(alike) != 1 else ''} take exactly the same inputs: "
+                    + "; ".join(f"<code>{e(a)}</code> and <code>{e(b)}</code>" for a, b in alike[:6])
+                    + ". One component with a variant is easier to keep in step, unless they're apart on purpose.", "ask"))
+    flags = [(c["name"], [p["name"] for p in c["params"] if re.match(r"(?:Bool|boolean)\b", p.get("type") or "")]) for c in comps]
+    flags = [(n, b) for n, b in flags if len(b) >= 3]
+    if flags:
+        out.append(("Switches", "; ".join(f"<code>{e(n)}</code> has {len(b)} on/off inputs ({e(', '.join(b[:4]))})" for n, b in flags[:6])
+                    + ". Several switches make combinations nobody designed: one variant input says which look you get.", "ask"))
+    big = [(c["name"], len(c["params"])) for c in comps if len(c["params"]) > 8]
+    if big:
+        out.append(("Inputs", ", ".join(f"<code>{e(n)}</code> takes {k}" for n, k in big[:6])
+                    + ". Past about eight inputs a component is hard to use: split it, or group the inputs.", "ask"))
+    undoc = sorted(c["name"] for c in comps if not c.get("doc"))
+    if undoc:
+        how = "a /// comment above it" if platform == "ios" else "a /** */ comment above it"
+        out.append(("Undocumented", f"{len(undoc)} with no description: " + ", ".join(f"<code>{e(n)}</code>" for n in undoc[:10])
+                    + (f" and {len(undoc) - 10} more" if len(undoc) > 10 else "") + f". One line saying what it's for ({how}) shows here and helps people pick the right one.", "ask"))
+    listed = {m for _, v in fams for m in v.get("members", []) if _ != "Other"}
+    loose = sorted(c["name"] for c in comps if c["name"] not in listed)
+    if loose and listed:
+        out.append(("Families", f"{len(loose)} aren't in a family yet: " + ", ".join(f"<code>{e(n)}</code>" for n in loose[:10])
+                    + (f" and {len(loose) - 10} more" if len(loose) > 10 else "") + ". Name a family for each in design-system.json so people can find them.", "ask"))
+    return out
+
+
+def usage_snippet(c, platform):
+    """How to use a component, written from its own code: the required inputs by name, the first variant.
+    HitCard(affirmation: affirmation) · .modifier(LineReveal(progress: progress)) · <Badge label={label} tone="neutral" />"""
+    params = c.get("params", [])
+    need = [p for p in params if not p.get("default") or p.get("default") == "required"][:3]
+    if c.get("tag"):
+        v = (c.get("variants") or [None])[0]
+        attr = f' {v["enum"]}="{v["cases"][0]}"' if v and v.get("cases") else ""
+        return f'<{c["tag"]}{attr}></{c["tag"]}>'
+    if platform == "web":
+        kids = any(p["name"] == "children" for p in params)
+        props = [f'{p["name"]}={{{p["name"]}}}' for p in need if p["name"] != "children"]
+        v = next((v for v in c.get("variants", []) if v.get("cases")), None)
+        if v and not any(x.startswith(v["enum"] + "=") for x in props):
+            props.append(f'{v["enum"]}="{v["cases"][0]}"')
+        inner = " ".join(props)
+        return f'<{c["name"]}{" " + inner if inner else ""}>…</{c["name"]}>' if kids else f'<{c["name"]}{" " + inner if inner else ""} />'
+    args = ", ".join(f'{p["name"]}: {"$" if p.get("binding") else ""}{p["name"]}' for p in need if p["name"] not in ("content", "label"))
+    call = f'{c["name"]}({args})'
+    if c.get("kind") == "modifier":
+        return f".modifier({call})"
+    if c.get("kind") == "style":
+        return f".buttonStyle({call})"
+    trailing = " { … }" if any(p["name"] in ("content", "label") for p in params) else ""
+    return call + trailing
+
+
+def gallery_hint(platform, e, n):
+    """The Components view before any pictures: what they're for and how to get them."""
+    how = ("a screen opened only with a launch argument, and a UI test that photographs each component in the simulator"
+           if platform == "ios" else
+           "a page that only exists while you develop, and a script that photographs each component in the browser")
+    return ('<div class="empty"><h3>Add pictures of your components</h3>'
+            f'<p>With a picture of each, these {n} components show as cards: a page a designer can work from.</p><ol>'
+            '<li>Ask Claude:<span class="ask">Add a component gallery for the design system</span></li>'
+            f'<li>Claude adds a gallery for testing only: {e(how)}. It asks before changing your code, works on a branch, '
+            'and keeps the gallery out of what you ship.</li>'
+            '<li>Run the gallery, then run Discover again. The pictures go in this page\'s <code>components/</code> folder, '
+            'and each component shows its own.</li></ol></div>')
+
+
 def render_html(data, root, out, usage, used_in, brand=None, system=None, platform="ios", site=None):
     """platform: "ios" (SwiftUI wording: Dynamic Type, SF fonts) or "web" (CSS wording, web fonts).
     site: the product's own look (ds_web.site_style), so the page wears it, nav included. With
@@ -273,7 +395,13 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
     from datetime import date
     e = H.escape
     brand = brand or {}
-    project = brand.get("name") or os.path.basename(root.rstrip("/"))
+    project = brand.get("name") or product_name(root, platform) or os.path.basename(root.rstrip("/"))
+    logo_src = None if brand.get("wordmark") else find_logo(root, platform, brand)
+    logo_html = ""
+    if logo_src:
+        os.makedirs(out, exist_ok=True)
+        shutil.copyfile(logo_src, os.path.join(out, "logo" + os.path.splitext(logo_src)[1].lower()))
+        logo_html = f'<img class="logo" src="logo{os.path.splitext(logo_src)[1].lower()}" alt="{H.escape(project)}">'
     defs = data.get("token_defs", [])
     color_tokens = [d for d in defs if d["kind"] == "color"]
     token_hex = {d["value"]: d["resolved"] for d in color_tokens if str(d["resolved"]).startswith("#")}
@@ -359,10 +487,17 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
         for f in {site["heading_font"], site["body_font"]} - {None, "system"}:
             if not face_file(f) and f"family={f.replace(' ', '+')}:" not in web_links:
                 web_links += f'<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={e(f.replace(" ", "+"))}:wght@300;400;500;600;700&display=swap">'
+        # The heading's own weight and width (Archivo at 880, 125% wide) aren't in the regular request: ask for them too.
+        hf, hw, hv = site["heading_font"], site.get("heading_weight", 600), site.get("heading_variation", "")
+        if hf not in (None, "system") and not face_file(hf) and (hv or hw not in (300, 400, 500, 600, 700)):
+            wd = re.search(r"['\"]wdth['\"]\s+([\d.]+)", hv)
+            spec = f"wdth,wght@{wd.group(1)},{hw}" if wd else f"wght@{hw}"
+            web_links += f'<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={e(hf.replace(" ", "+"))}:{spec}&display=swap">'
         on_bg = site.get("nav_on_bg")
         site_css = (f":root{{--body:{f_edit};--hw:{site['heading_weight']};--ht:{site['heading_transform']};--hls:{site['heading_tracking']}}}"
                     "body{font-family:var(--body)}"
                     "h2,h3,nav a,nav .wm,.swatch b,.mini.fn b,.tile b,.sz b,.isz b,.bar b{font-weight:var(--hw);text-transform:var(--ht);letter-spacing:var(--hls)}"
+                    + (f"h2,h3,nav .wm{{font-variation-settings:{site['heading_variation']}}}" if site.get("heading_variation") else "") +
                     f"nav{{background:{site['nav_bg']};color:{site['nav_fg']}}}nav a,nav .wm{{color:{site['nav_fg']}}}"
                     f"nav a.on{{background:{on_bg or 'none'};color:{site['nav_on_fg']};opacity:{site['nav_on_opacity']};outline:none}}nav a.on em{{color:inherit}}"
                     f"nav a:hover{{color:{site['nav_fg']};opacity:.75}}.pill.drift{{outline:none}}"
@@ -434,10 +569,18 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
             findings.append(("Focus", f"{len(ss['rings'])} different focus styles; one, used everywhere, is easier to learn and to keep visible.", "ask"))
 
     def drift_for(recs, tol, label):
+        # One row per kind, not one per value: the list stays readable on a big codebase.
         cnt = Counter(r["value"] for r in recs if isinstance(r["value"], float))
-        for v, w in probable_drift(cnt, tol):
-            where = ", ".join(file_of(r) for r in recs if r["value"] == v)
-            findings.append((f"Drift · {label}", f"{fmt(v)} ×{cnt[v]} sits next to {fmt(w)} ×{cnt[w]}. <span class=dim>{e(where)}</span>", "drift"))
+        pairs = list(probable_drift(cnt, tol))
+        if not pairs:
+            return
+        items = []
+        for v, w in pairs[:8]:
+            where = sorted({file_of(r) for r in recs if r["value"] == v})
+            items.append(f"{fmt(v)} ×{cnt[v]} → {fmt(w)} ×{cnt[w]} <span class=dim>{e(', '.join(where[:2]))}{' +' + str(len(where) - 2) if len(where) > 2 else ''}</span>")
+        more = f"; and {len(pairs) - 8} more" if len(pairs) > 8 else ""
+        findings.append((f"Drift · {label}", f"{len(pairs)} value{'s' if len(pairs) != 1 else ''} sit just off a common one: "
+                         + "; ".join(items) + more + ".", "drift"))
     drift_for([dict(r, value=r["size"]) for r in fonts if isinstance(r["size"], float)], 1, "type")
     drift_for([r for r in data.get("spacing", []) if isinstance(r["value"], float)], 2, "spacing")
     drift_for(data.get("radii", []), 2, "radius")
@@ -506,13 +649,19 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
     lit = [r for r in data.get("colors", []) if r["kind"] == "literal" and not any(fnmatch.fnmatch(r["file"], g) for g in excepted)]
     if platform == "web":
         # Hundreds of uses on a site: one tile per colour and alpha, most used first.
-        grp = Counter((r["value"], r.get("opacity")) for r in lit)
-        gfiles = defaultdict(set)
+        # One tile per colour, its strengths drawn as steps inside it: white at 26 opacities is one colour, not 26.
+        grp = Counter(r["value"] for r in lit)
+        alphas, gfiles = defaultdict(Counter), defaultdict(set)
         for r in lit:
-            gfiles[(r["value"], r.get("opacity"))].add(r["file"])
-        lit_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{h};opacity:{a if a is not None else 1}"></i></div>'
-                            f'<code>{e(h)}{" @ " + fmt(a) if a is not None else ""}</code><span>×{c} · {len(gfiles[(h, a)])} files</span></div>'
-                            for (h, a), c in grp.most_common())
+            alphas[r["value"]][r.get("opacity") if r.get("opacity") is not None else 1] += 1
+            gfiles[r["value"]].add(r["file"])
+        def lit_tile(h, c):
+            steps = sorted(alphas[h], reverse=True)
+            bars = "".join(f'<i style="background:{h};opacity:{a}"></i>' for a in steps[:12])
+            label = (f"{len(steps)} strengths" if len(steps) > 1 else ("" if steps[0] == 1 else f"@ {fmt(steps[0])}"))
+            return (f'<div class="mini"><div class="chip check steps">{bars}</div><code>{e(h)}</code>'
+                    f'<span>{e(label) + " · " if label else ""}×{c} · {len(gfiles[h])} files</span></div>')
+        lit_cards = "".join(lit_tile(h, c) for h, c in grp.most_common())
     else:
         lit_cards = "".join(f'<div class="mini"><div class="chip check"><i style="background:{r["value"]};opacity:{r.get("opacity") or 1}"></i></div><code>{e(r["value"])}</code><span>{e(file_of(r))}</span></div>' for r in lit)
     sysc = Counter((r["value"].split(".", 1)[1], r.get("opacity")) for r in data.get("colors", [])
@@ -752,10 +901,14 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
         cfg = (system or {}).get("components", {})
         fams = [(k, v) for k, v in cfg.items() if isinstance(v, dict)]
         listed = {m for _, v in fams for m in v.get("members", [])}
-        other = [c["name"] for c in comps if c["name"] not in listed]
+        # Unlisted components go under Other, except those in folders the system sets outside it (*/Motion/*):
+        # they're shown where they belong (an Illustration page), or not at all. Listed in a family, they still show.
+        outside = [g for g in (system or {}).get("exceptions", []) + (system or {}).get("hidden", []) if ":" not in g]
+        other = [c["name"] for c in comps if c["name"] not in listed and not any(fnmatch.fnmatch(c["file"], g) for g in outside)]
         if other:
             fams.append(("Other" if fams else "Components", {"members": other}))
         by = {c["name"]: c for c in comps}
+        has_panel = {m for _, v in fams for m in v.get("members", [])}  # the ones with a panel to open
 
         fam_of = {}
         for fam, v in fams:
@@ -779,14 +932,15 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
 
         def tile(c):
             ps = shots(c["name"])
-            inner = pic(ps[0], "") if ps else f'<span class="ctnone">{e(c["name"])}</span>'
+            # No picture: how to use it, from its own code, rather than an empty frame.
+            inner = pic(ps[0], "") if ps else f'<pre class="ctcode"><code>{e(usage_snippet(c, platform))}</code></pre>'
             more = f'<span>{len(ps)} examples</span>' if len(ps) > 1 else (f'<span>{e(c["kind"])}</span>' if not ps else "")
             flag = '<span class="pill drift">unused</span>' if c["uses"] == 0 else ""
             return (f'<a class="ct" href="#c-{e(c["name"])}" data-c="{e(c["name"])}"><div class="ctpic">{inner}</div>'
                     f'<div class="ctn"><b>{e(c["name"])}</b>{flag}{more}</div></a>')
 
         def link(n):
-            return f'<a href="#c-{e(n)}" data-c="{e(n)}">{e(n)}</a>' if n in by else e(n)
+            return f'<a href="#c-{e(n)}" data-c="{e(n)}">{e(n)}</a>' if n in by and n in has_panel else e(n)
 
         def detail(c):
             ps = shots(c["name"])
@@ -800,6 +954,7 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
                 f'<tr><td><code>{e(x["name"])}</code></td>' + (f'<td>{e(x["default"]) or "–"}</td>' if dflt else "") + f'<td>{e(x["doc"])}</td></tr>' for x in xs) + '</table>'
             used = ", ".join(link(n) for n in c["used_in"]) or "nothing yet"
             blocks = [("Examples", f'<div class="cdex">{ex}</div>')] if ex else []
+            blocks.append(("Usage", f'<pre class="ctcode"><code>{e(usage_snippet(c, platform))}</code></pre>'))
             if rows:
                 blocks.append(("Properties", f'<table class="cdt"><tr><th>Name</th><th>Type</th><th>Default</th></tr>{rows}</table>'))
             if var:
@@ -819,11 +974,25 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
                     + (f'<p class="cdoc">{e(c["doc"])}</p>' if c["doc"] else "") + hero + body_ + '</article>')
 
         html_c, shown, comp_nav, details = "", 0, [], []
+        pictured, table_c = 0, ""
+
+        def row(c):
+            ins = [p["name"] for p in c.get("params", [])]
+            takes = (", ".join(ins[:4]) + (f" +{len(ins) - 4}" if len(ins) > 4 else "")) if ins else "—"
+            used = '<span class="pill drift">unused</span>' if c["uses"] == 0 else f'×{c["uses"]}'
+            # The first sentence only: the full description is on the component's page.
+            doc = re.sub(rf"^{re.escape(c['name'])}(?: component)?\s*[:\-–—]?\s*", "", c["doc"] or "", flags=re.I)
+            doc = re.split(r"(?<=[.!?])\s|\s[-–—]\s|:\s", doc, maxsplit=1)[0].strip()
+            doc = doc if len(doc) <= 120 else doc[:117].rsplit(" ", 1)[0] + "…"
+            return (f'<tr><td><a href="#c-{e(c["name"])}" data-c="{e(c["name"])}">{e(c["name"])}</a></td>'
+                    f'<td>{e(doc) if doc else "<span class=dim>No description</span>"}</td>'
+                    f'<td><code>{e(takes)}</code></td><td>{used}</td></tr>')
         for fam, v in fams:
             members = [by[m] for m in v.get("members", []) if m in by]
             if not members:
                 continue
             shown += len(members)
+            pictured += sum(1 for c in members if shots(c["name"]))
             fid = "f-" + re.sub(r"[^a-z0-9]+", "-", fam.lower()).strip("-")
             comp_nav.append((fid, fam, [c["name"] for c in members]))
             details += [detail(c) for c in members]
@@ -834,13 +1003,39 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
             else:
                 inner = f'<div class="cts">{"".join(tile(c) for c in members)}</div>'
             html_c += f'<div class="fam" id="{fid}"><h3>{e(fam)} <em>{len(members)}</em></h3>{note}{inner}</div>'
+            table_c += (f'<div class="fam" id="{fid}"><h3>{e(fam)} <em>{len(members)}</em></h3>{note}<table class="ctab">'
+                        '<tr><th>Component</th><th>What it\'s for</th><th>Takes</th><th>Used</th></tr>'
+                        + "".join(row(c) for c in members) + '</table></div>')
         screens = sorted({c["name"] for c in data.get("components", []) if c["screen"]})
         if screens:
             html_c += f'<h3>Screens <em>{len(screens)}</em></h3><p class="note">Built from the components above: {e(", ".join(screens))}.</p>'
+        shown_c = [by[m] for _, v in fams for m in v.get("members", []) if m in by]
+        cf = component_findings(list({c["name"]: c for c in shown_c}.values()), fams, e, platform)
+        once = sum(1 for c in shown_c if c["uses"] == 1)
+        bench_c = (f'<p class="bench" style="margin:0 0 40px"><span class="pill ask">Good practice</span><span>Each component used, documented in a line, '
+                   f'a handful of inputs, variants as one choice rather than many switches, and in a family people can browse.</span>'
+                   f'<span class="dim">{once} of {shown} are used once: fine for one-off screens, worth folding in if they never grow.</span></p>')
+        audit_c = bench_c + (f'<h3>Health check <em>{len(cf)}</em></h3><ul class="findings">'
+                             + "".join(f'<li><span class="pill {t}">{e(k)}</span><p>{v}</p></li>' for k, v, t in cf) + '</ul>' if cf else "")
+        if not pictured:
+            # Until they're photographed, a grid of blank cards helps nobody: a table to read against the audit,
+            # each row opening the component's page, and how to add pictures so the table becomes cards.
+            html_c = audit_c + table_c + gallery_hint(platform, e, shown)
+        else:
+            note = (f'<p class="note">{pictured} of {shown} have a picture. Ask Claude to add the rest to your component gallery; '
+                    'helpers and styles never need one.</p>') if pictured < shown else ""
+            html_c = note + audit_c + html_c
         # Each component's own page: opens in place of the grid, like a library's component page.
-        comp_pages = ('<div class="sheet" id="sheet" hidden><div class="panel">'
+        comp_pages = "" if not details else ('<div class="sheet" id="sheet" hidden><div class="panel">'
                       '<a class="back" href="#components" data-close>← All components</a>' + "".join(details) + '</div></div>')
-        sec.append(("components", "Components", (f"{shown} components.", "Tap one for its examples and what it takes."), html_c))
+        sec.append(("components", "Components", (f"{shown} components.", "Tap one for its examples and what it takes.") if pictured
+                    else (f"{shown} components found.", "Tap one for what it takes and where it's used."), html_c))
+    else:
+        what = ("SwiftUI views, button styles and modifiers" if platform == "ios"
+                else "React components and web components (custom elements); Vue and Svelte aren't read yet")
+        sec.append(("components", "Components", ("No components yet.", "Nothing reusable was found."),
+                    f'<div class="empty"><p>The skill looks for {e(what)}. When it finds them, each one shows here with what it takes, '
+                    'its variants and where it\'s used.</p></div>'))
 
     sec = [(k, t, kick, h + contrast_html) if k == "colour" else (k, t, kick, h) for k, t, kick, h in sec]
 
@@ -865,17 +1060,19 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
     # Two views, like a component library: Design (the foundations) and Components
     # (everything built from them). A switch at the top of the menu changes view; the
     # menu below it lists only that view's pages.
-    has_c = any(k == "components" for k, *_ in sec)
+    has_c = True  # Components always has a view, even if only to say how to fill it
     dsec = [x for x in sec if x[0] != "components"]
     num = {k: i for i, (k, *_) in enumerate(dsec, 1)}
-    nav_d = "".join(f'<a href="#{k}" data-k="{k}"><em>{num[k]:02d}</em>{e(t)}</a>' for k, t, *_ in dsec)
-    nav_c = '<a href="#components" data-k="components">Overview</a>' + "".join(
+    # The same small list as Components: quicker to scan than big buttons. Section numbers stay on the page.
+    nav_d = "".join(f'<a class="fl" href="#{k}" data-k="{k}">{e(t)}</a>' for k, t, *_ in dsec)
+    nav_c = '<a class="fl" href="#components" data-k="components">Overview</a>' + "".join(
         f'<div class="ng"><a href="#{k}" data-k="{k}">{e(t)}</a></div>'
         + "".join(f'<a class="fl" href="#c-{e(n)}" data-c="{e(n)}">{e(n)}</a>' for n in names)
         for k, t, names in comp_nav)
-    switch = ('<div class="seg"><a href="#overview" data-view="design">Design</a>'
-              '<a href="#components" data-view="components">Components</a></div>') if has_c else ""
-    nav = switch + f'<div class="nv" data-view="design">{nav_d}</div>' + (f'<div class="nv" data-view="components" hidden>{nav_c}</div>' if has_c else "")
+    # Design and Components stacked, each with its own menu that opens and closes.
+    group = lambda v, label, href, items: (f'<div class="grp" data-view="{v}"><a class="gh" href="{href}" data-view="{v}" aria-expanded="false">'
+                                           f'{label}<i aria-hidden="true"></i></a><div class="nv" data-view="{v}">{items}</div></div>')
+    nav = group("design", "Design", "#overview", nav_d) + group("components", "Components", "#components", nav_c)
     head = lambda k, t, a_, b_, n: (f'<header>{f"""<em class="num">{n:02d}</em>""" if n else ""}<h2>{e(t)}</h2>'
                                    f'<p class="kicker">{e(a_)}<br><span>{e(b_)}</span></p></header>')
     body = '<div class="view" data-view="design">' + "".join(
@@ -884,7 +1081,7 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
         body += '<div class="view" data-view="components" hidden>' + "".join(
             f'<section id="{k}">{head(k, t, a_, b_, 0)}{c}</section>' for k, t, (a_, b_), c in sec if k == "components") + comp_pages + '</div>'
     page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(project)} · Design system</title>{web_links}<style>{css_faces}
+<title>{e(project)} · Design system audit</title>{web_links}<style>{css_faces}
 :root{{--dark:{T['dark']};--light:{T['light']};--acc:{T['accent']};--acc2:{T['accent2']};--glow:{T['glow']};
 --d:{f_display};--ed:{f_edit};--line:color-mix(in srgb,var(--light) 14%,transparent);--soft:color-mix(in srgb,var(--light) 62%,transparent);
 --card:color-mix(in srgb,var(--light) 5%,var(--dark))}}
@@ -894,22 +1091,30 @@ code{{font:12px/1.4 ui-monospace,'SF Mono',Menlo,monospace;color:var(--soft)}}.d
 /* layout */
 .wrap{{display:grid;grid-template-columns:250px 1fr}}
 nav{{position:sticky;top:0;height:100vh;padding:40px 28px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}}
-nav .wm{{font:400 30px/1.02 var(--d);letter-spacing:0;margin-bottom:10px}}nav .wm sup{{font-size:.4em;vertical-align:1.1em;margin-left:2px}}nav .wm span{{display:block}}
+nav .logo{{display:block;max-width:100%;max-height:72px;width:auto;height:auto;object-fit:contain;object-position:left;margin-bottom:36px}}
+nav .wm{{font:400 30px/1.02 var(--d);letter-spacing:0;margin-bottom:36px;white-space:nowrap}}nav .wm sup{{font-size:.4em;vertical-align:1.1em;margin-left:2px}}nav .wm span{{display:block}}
 nav .sub{{font:italic 20px/1 var(--ed);color:var(--acc);margin-bottom:36px}}
 nav a{{display:flex;align-items:baseline;gap:12px;color:var(--light);text-decoration:none;font:400 19px/1 var(--d);text-transform:uppercase;letter-spacing:.01em;padding:10px 16px;border-radius:999px;transition:none}}
 nav a em{{font:italic 15px var(--ed);color:var(--soft)}}nav a:hover{{color:var(--acc)}}
 nav a.on{{background:var(--acc);color:var(--dark);outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset:-4px}}nav a.on em{{color:var(--dark)}}
 nav .soon{{margin-top:auto;font:italic 17px var(--ed);color:var(--soft)}}
-nav{{overflow-y:auto}}.nv{{display:flex;flex-direction:column;gap:4px}}.nv[hidden],.view[hidden]{{display:none}}
-.seg{{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px;margin-bottom:24px}}
-.seg a{{flex:1;justify-content:center;font-size:16px;padding:9px 10px}}.seg a.on{{outline:none}}
+nav{{overflow-y:auto}}.nv{{display:flex;flex-direction:column;gap:4px}}.view[hidden]{{display:none}}
+.grp{{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}}
+nav a.gh{{justify-content:space-between;align-items:center;font-size:22px;padding:10px 16px;border-radius:0;border-bottom:1px solid var(--line);margin-bottom:6px}}
+nav a.gh i{{flex:none;width:9px;height:9px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .2s;margin-right:4px}}
+nav a.gh[aria-expanded="true"] i{{transform:rotate(45deg)}}nav a.gh:not(.cur){{opacity:.55}}nav a.gh:hover{{opacity:1}}nav a.gh.on{{background:none;outline:none}}
+.grp:not(.open) .nv{{display:none}}
+.chip.steps{{display:flex}}.chip.steps i{{position:static;flex:1;height:100%}}
+.ctcode{{margin:0;padding:18px;white-space:pre-wrap;word-break:break-word;text-align:left;width:100%}}.ctcode code{{font-size:13px;color:var(--light)}}
+.empty{{max-width:720px;padding:28px 32px;border:1px dashed var(--line);border-radius:20px;margin-bottom:40px}}.empty h3{{margin-top:0}}
+.empty ol{{padding-left:20px}}.empty li{{margin:10px 0}}.empty .ask{{display:block;margin:6px 0;padding:10px 14px;border-radius:12px;background:var(--card);color:var(--light);font-size:14px}}
 nav .ng{{margin:18px 0 2px}}nav .ng a{{font:600 11px/1 system-ui;letter-spacing:.14em;color:var(--soft);padding:6px 16px}}nav .ng a.on{{background:none;color:var(--acc);outline:none}}
 nav a.fl{{font:400 15px/1.1 -apple-system,system-ui,sans-serif;text-transform:none;letter-spacing:0;padding:6px 16px 6px 28px;color:var(--soft)}}nav a.fl:hover{{color:var(--acc)}}
-main{{padding:0 72px 140px;min-width:0}}section:first-child{{padding-top:72px}}
+main{{padding:0 72px 72px;min-width:0}}section:first-child{{padding-top:72px}}
 section{{padding:96px 0;border-bottom:1px solid var(--line)}}
 header{{display:grid;grid-template-columns:auto 1fr;column-gap:28px;align-items:end;margin-bottom:56px}}
 .num{{font:italic 400 40px/1 var(--ed);color:var(--acc);grid-row:1}}
-h2{{margin:0;font:400 clamp(72px,9vw,140px)/.8 var(--d);text-transform:uppercase;letter-spacing:-.02em}}
+h2{{margin:0;font:400 clamp(40px,4.4vw,64px)/.95 var(--d);text-transform:uppercase;letter-spacing:-.02em}}
 .kicker{{grid-column:1/-1;margin:26px 0 0;font:italic 400 32px/1.15 var(--ed)}}.kicker span{{color:var(--acc)}}
 h3{{display:flex;align-items:baseline;gap:12px;margin:64px 0 18px;font:400 24px/1 var(--d);text-transform:uppercase;letter-spacing:.02em}}
 h3 em{{font:italic 20px var(--ed);color:var(--acc)}}.note{{max-width:620px;color:var(--soft);margin:-6px 0 22px}}
@@ -973,12 +1178,15 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .ctpic{{position:relative}}.ctpic img{{position:absolute;inset:14px;margin:auto;max-width:calc(100% - 28px);max-height:calc(100% - 28px);height:auto;object-fit:contain}}.ctnone{{font:400 20px var(--d);color:var(--soft)}}
 .ct:hover .ctpic{{border-color:var(--acc)}}.ct:hover b{{color:var(--acc)}}
 .ctn{{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}}.ctn b{{font:400 19px/1 var(--d)}}.ctn>span:not(.pill){{font:italic 15px var(--ed);color:var(--soft)}}
+.ctab{{width:100%;border-collapse:collapse;margin:8px 0 48px;font-size:14px}}.ctab th{{text-align:left;font-weight:500;color:var(--soft);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:0 16px 10px 0;border-bottom:1px solid var(--line)}}
+.ctab td{{padding:12px 16px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}}.ctab td:first-child{{width:26%}}.ctab td:nth-child(3){{width:24%}}.ctab td:last-child{{width:70px;padding-right:0;white-space:nowrap}}
+.ctab a{{font:400 17px/1.2 var(--d);color:inherit;text-decoration:none}}.ctab a:hover{{color:var(--acc)}}.ctab code{{font-size:12px;color:var(--soft);overflow-wrap:anywhere}}
 .clist{{list-style:none;margin:0;padding:0}}.clist a{{display:grid;grid-template-columns:240px 1fr 50px;gap:18px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline;color:inherit;text-decoration:none}}
 .clist b{{font:400 17px/1 var(--d)}}.clist span{{font:italic 16px/1.3 var(--ed);color:var(--soft)}}.clist a:hover b{{color:var(--acc)}}
 .sheet[hidden]{{display:none}}.panel{{padding:64px 0 40px;max-width:1040px}}
 .back{{display:inline-block;margin-bottom:40px;color:var(--soft);text-decoration:none;font:italic 18px var(--ed)}}.back:hover{{color:var(--acc)}}
-nav a.fl.on{{background:none;outline:none;color:var(--acc)}}
-.cd h3{{margin:6px 0 14px;font:400 clamp(44px,6vw,76px)/.9 var(--d);text-transform:none;letter-spacing:-.01em}}.cdk{{margin:0;font:italic 18px var(--ed);color:var(--acc)}}
+nav a.fl.on{{background:none;outline:none;color:var(--acc)}}.nv a.fl[data-k]{{padding-left:16px}}
+.cd h3{{margin:6px 0 14px;font:400 clamp(32px,4vw,52px)/1 var(--d);text-transform:none;letter-spacing:-.01em}}.cdk{{margin:0;font:italic 18px var(--ed);color:var(--acc)}}
 .cdpills{{display:flex;gap:8px;margin-bottom:16px}}.cd .cdoc{{font:italic 22px/1.3 var(--ed);max-width:640px;margin:0 0 28px}}
 .cdhero{{border-radius:28px;border:1px solid var(--line);display:grid;place-items:center;padding:28px;min-height:260px}}.cdhero img,.cdpic img{{max-width:100%;height:auto;display:block}}
 .cdb{{display:grid;grid-template-columns:160px 1fr;gap:24px;padding:28px 0;border-bottom:1px solid var(--line)}}.cdb h4{{margin:0;font:400 18px/1.2 var(--d);text-transform:uppercase;letter-spacing:.02em}}.cdb p{{margin:0 0 6px}}
@@ -988,19 +1196,24 @@ nav a.fl.on{{background:none;outline:none;color:var(--acc)}}
 .cdt{{border-collapse:collapse;width:100%;font-size:13px}}.cdt th{{text-align:left;font-weight:600;color:var(--soft);font-size:11px;text-transform:uppercase;letter-spacing:.1em;padding:0 12px 8px 0}}.cdt td{{padding:9px 12px 9px 0;border-top:1px solid var(--line);vertical-align:top}}.cdt code{{color:var(--acc)}}
 .cv{{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}}.cv b{{font-weight:600;margin-right:4px}}.cv i,.ctk i{{font-style:normal;border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11.5px}}
 .cv i{{border-color:var(--acc);color:var(--acc)}}.ctk{{display:flex;flex-wrap:wrap;gap:5px}}.ctk i{{color:var(--soft)}}.cm{{font-size:12px;color:var(--soft)}}
-footer{{padding:80px 0 0;display:flex;justify-content:space-between;align-items:end;gap:20px}}footer .wm{{font:400 64px/1 var(--d);letter-spacing:0}}footer .wm sup{{font-size:.35em;vertical-align:1.2em;margin-left:3px}}footer .wm span{{display:block}}footer p{{font:italic 20px var(--ed);color:var(--soft);max-width:340px;text-align:right;margin:0}}
+
 @media(prefers-reduced-motion:reduce){{.track i{{transition:none}}}}
 @media(max-width:1000px){{.effect{{grid-template-columns:1fr}}.effect-sw{{grid-template-columns:repeat(2,1fr)}}.wrap{{grid-template-columns:1fr}}nav{{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:20px}}nav .wm,nav .sub,nav .soon{{display:none}}
-main{{padding:0 20px 80px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}.nv{{flex-direction:row;flex-wrap:wrap}}.seg{{flex-basis:100%;margin-bottom:8px}}nav .ng{{margin:0}}nav a.fl{{display:none}}
+main{{padding:0 20px 40px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{grid-template-columns:1fr}}.wh{{text-align:left}}.bar{{grid-template-columns:36px 1fr 40px}}.bar .pill{{grid-column:2}}.mo{{grid-template-columns:1fr 40px}}.track{{grid-column:1/-1}}.nv{{flex-direction:row;flex-wrap:wrap}}.seg{{flex-basis:100%;margin-bottom:8px}}nav .ng{{margin:0}}nav a.fl{{display:none}}
 .panel{{padding:40px 0}}.cdb{{grid-template-columns:1fr;gap:12px}}.clist a{{grid-template-columns:1fr 50px}}.clist span{{display:none}}}}
 {site_css}</style></head><body>
-<div class="wrap"><nav><div class="wm">{lockup}</div><div class="sub">Design system</div>{nav}{'' if has_c else '<div class="soon">Components, coming next.</div>'}</nav>
-<main>{body}<footer><div class="wm">{lockup}</div><p>Generated from the code on {date.today().strftime('%-d %B %Y')}. Nothing here is maintained by hand.</p></footer></main></div>
+<div class="wrap"><nav>{logo_html or f'<div class="wm">{lockup}</div>'}{nav}</nav>
+<main>{body}</main></div>
 <script>
+document.querySelectorAll('.wm').forEach(w=>{{let s=parseFloat(getComputedStyle(w).fontSize);while(w.scrollWidth>w.clientWidth&&s>12){{s-=1;w.style.fontSize=s+'px'}}}});
 const links=[...document.querySelectorAll('nav .nv a[data-k]')];
 const viewOf=h=>/^#(c-|f-|components)/.test(h)?'components':'design';
-const setView=v=>{{document.querySelectorAll('.view,.nv').forEach(x=>x.hidden=x.dataset.view!==v);
-  document.querySelectorAll('.seg a').forEach(a=>a.classList.toggle('on',a.dataset.view===v))}};
+const grp=v=>document.querySelector(`.grp[data-view="${{v}}"]`);
+const openGrp=(v,on)=>{{const g=grp(v);if(!g)return;g.classList.toggle('open',on);g.querySelector('.gh').setAttribute('aria-expanded',on)}};
+const setView=v=>{{document.querySelectorAll('.view').forEach(x=>x.hidden=x.dataset.view!==v);
+  document.querySelectorAll('nav a.gh').forEach(a=>a.classList.toggle('cur',a.dataset.view===v));openGrp(v,true)}};
+document.querySelectorAll('nav a.gh').forEach(a=>a.addEventListener('click',ev=>{{const v=a.dataset.view;
+  if(!document.querySelector(`.view[data-view="${{v}}"]`).hidden){{ev.preventDefault();ev.stopImmediatePropagation();openGrp(v,!grp(v).classList.contains('open'))}}}}));
 setView(viewOf(location.hash));if(location.hash&&!location.hash.startsWith('#c-'))document.querySelector(location.hash)?.scrollIntoView();
 document.addEventListener('click',ev=>{{const a=ev.target.closest('a[href^="#"]');if(!a||a.dataset.c)return;const h=a.getAttribute('href');const v=viewOf(h);
   if(document.querySelector(`.view[data-view="${{v}}"]`).hidden){{ev.preventDefault();setView(v);history.pushState(null,'',h);
@@ -1012,8 +1225,8 @@ const sheet=document.getElementById('sheet');
 if(sheet){{
   const show=n=>{{const a=sheet.querySelector(`.cd[data-c="${{CSS.escape(n)}}"]`);if(!a)return false;
     sheet.querySelectorAll('.cd').forEach(x=>x.hidden=x!==a);sheet.hidden=false;document.getElementById('components').hidden=true;
-    document.querySelectorAll('nav a.fl').forEach(l=>l.classList.toggle('on',l.dataset.c===n));scrollTo(0,0);return true}};
-  const hide=()=>{{if(sheet.hidden)return;sheet.hidden=true;document.getElementById('components').hidden=false;document.querySelectorAll('nav a.fl.on').forEach(l=>l.classList.remove('on'))}};
+    document.querySelectorAll('nav a.fl[data-c]').forEach(l=>l.classList.toggle('on',l.dataset.c===n));scrollTo(0,0);return true}};
+  const hide=()=>{{if(sheet.hidden)return;sheet.hidden=true;document.getElementById('components').hidden=false;document.querySelectorAll('nav a.fl[data-c].on').forEach(l=>l.classList.remove('on'))}};
   const fromHash=()=>{{if(location.hash.startsWith('#c-'))setView('components');const m=location.hash.match(/^#c-(.+)$/);m&&show(decodeURIComponent(m[1]))?0:hide()}};
   document.addEventListener('click',ev=>{{const a=ev.target.closest('a[data-c]');if(a){{ev.preventDefault();setView('components');if(show(a.dataset.c))history.pushState(null,'','#c-'+a.dataset.c);return}}
     const h=ev.target.closest('a[href^="#"]');if(h&&!sheet.hidden){{hide()}}}});
