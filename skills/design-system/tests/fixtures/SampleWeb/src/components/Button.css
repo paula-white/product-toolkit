@@ -22,3 +22,8 @@
 .chip { color: #8A8A99; background: #F4F4F8; font-size: 1.5rem; }
 @media (max-width: 767px) { .card { padding: 8px; } }
 @media (min-width: 768px) { .card { padding: 16px; } }
+.btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.icon-btn { outline: none; border: 0; }
+.icon-btn:hover { background: #F4F4F8; }
+.tab:focus { outline: none; box-shadow: 0 0 0 3px rgba(26, 26, 46, 0.08); }
+.btn:disabled { opacity: 0.38; }

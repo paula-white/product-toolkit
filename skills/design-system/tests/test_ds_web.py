@@ -72,7 +72,7 @@ class Extract(unittest.TestCase):
         self.assertEqual(defs["root.--shadow-card"]["kind"], "shadow")
         self.assertEqual(defs["root.--ink"]["modes"][0]["value"], "#FFFFFF")
         use = self.inv["token_usage"]
-        self.assertEqual(use["root.--brand"]["uses"], 1)
+        self.assertEqual(use["root.--brand"]["uses"], 2)  # .btn background and its focus ring
         self.assertNotIn("root.--space-4", use)  # defined, never used
         self.assertEqual(self.inv["undefined_vars"], ["--missing-token"])
 
@@ -109,7 +109,7 @@ class Extract(unittest.TestCase):
         self.assertEqual(sorted(Counter(r["value"] for r in self.inv["motion"])), ["ease 0.2s", "ease-out 0.2s"])
         self.assertEqual(sorted(r["value"] for r in self.inv["breakpoints"]), [768.0, 768.0, 768.0, 1024.0])  # max 767 ends where min 768 begins
         self.assertEqual([r.get("written") for r in self.inv["breakpoints"] if r.get("written")], [767.0])
-        self.assertEqual([r["value"] for r in self.inv["opacity"]], [0.6])  # keyframes left out
+        self.assertEqual([r["value"] for r in self.inv["opacity"]], [0.6, 0.38])  # keyframes left out
 
     def test_page_wears_the_sites_own_look(self):
         st = self.inv["site_style"]
@@ -134,6 +134,18 @@ class Extract(unittest.TestCase):
         with open(os.path.join(self.out, "index.html")) as fh:
             self.assertIn("Contrast <em>", fh.read())
 
+    def test_focus_and_hover_states(self):
+        ss = self.inv["state_summary"]
+        self.assertEqual([r["base"] for r in ss["removed"]], [".icon-btn"])          # outline off, nothing back
+        self.assertEqual([r["base"] for r in ss["weak"]], [".tab"])                  # 8% ink ring on white
+        self.assertIn(".icon-btn", ss["hover_only"])
+        self.assertNotIn(".btn", ss["hover_only"])                                   # has :focus-visible
+        self.assertIn(["0.38", 1], ss["disabled"])
+        with open(os.path.join(self.out, "index.html")) as fh:
+            page = fh.read()
+        self.assertIn('id="states"', page)
+        self.assertIn("removed with nothing in its place", page)
+
     def test_runtime_custom_properties_are_not_missing(self):
         self.assertNotIn("--glow-x", self.inv["undefined_vars"])  # set with style.setProperty in Card.jsx
 
@@ -144,6 +156,30 @@ class Extract(unittest.TestCase):
         self.assertIn("browser text-size setting", page)
         self.assertNotIn("Dynamic Type", page)
         self.assertNotIn("SF Pro", page.split("<body")[1])
+
+
+class Decisions(unittest.TestCase):
+    def page(self, system):
+        out, sysf = tempfile.mkdtemp(), tempfile.mkstemp(suffix=".json")[1]
+        self.addCleanup(shutil.rmtree, out)
+        self.addCleanup(os.remove, sysf)
+        with open(sysf, "w") as fh:
+            json.dump(system, fh)
+        subprocess.run([sys.executable, SCRIPT, "extract", FIXTURE, "--out", out, "--system", sysf], check=True, capture_output=True)
+        with open(os.path.join(out, "index.html")) as fh:
+            return fh.read()
+
+    def test_a_decision_replaces_the_benchmark(self):
+        page = self.page({"decisions": {"type": {"keep": 3, "why": "Kept on purpose", "date": "2026-12-14"}}})
+        self.assertIn("Your decision", page)
+        self.assertIn("3 sizes", page)
+        self.assertIn("Kept on purpose", page)
+        self.assertRegex(page, r"\d+ to go\.")
+        self.assertIn("Recommended", page)  # other sections keep the benchmark
+
+    def test_on_target_when_code_meets_it(self):
+        page = self.page({"decisions": {"type": {"keep": 40}}})
+        self.assertIn("On target.", page)
 
 
 class Audit(unittest.TestCase):
