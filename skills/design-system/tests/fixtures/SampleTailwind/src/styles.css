@@ -1,0 +1,8 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --primary: 231 99% 62%; }
+.dark { --primary: 231 99% 72%; }
+
+.btn-primary { @apply rounded-card bg-brand px-4 py-2 font-semibold text-white; }

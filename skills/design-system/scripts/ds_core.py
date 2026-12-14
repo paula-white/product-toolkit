@@ -793,18 +793,25 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
             hero = f'<div class="cdhero">{pic(ps[0], "")}</div>' if ps else ""
             ex = "".join(f'<figure><div class="cdpic">{pic(p_, "")}</div><figcaption>{e(caption(p_, c["name"]))}</figcaption></figure>' for p_ in ps[1:])
             var = "".join(f'<p class="cv"><b>{e(v["enum"])}</b> {"".join(f"<i>{e(x)}</i>" for x in v["cases"])}</p>' for v in c["variants"])
-            rows = "".join(f'<tr><td><code>{e(x["name"])}</code></td><td>{e(x["type"])}</td><td>{e(x["default"]) or "required"}</td></tr>' for x in c["params"])
+            rows = "".join(f'<tr><td><code>{e(x["name"])}</code></td><td>{e(x["type"])}</td><td>{e(x["default"]) or ("–" if c.get("tag") else "required")}</td></tr>' for x in c["params"])
             tk = "".join(f"<i>{e(t.split('.', 1)[1])}</i>" for t in c["tokens"])
+            # Web components: slots, parts and CSS custom properties are part of what it takes.
+            api = lambda xs, dflt=False: '<table class="cdt">' + "".join(
+                f'<tr><td><code>{e(x["name"])}</code></td>' + (f'<td>{e(x["default"]) or "–"}</td>' if dflt else "") + f'<td>{e(x["doc"])}</td></tr>' for x in xs) + '</table>'
             used = ", ".join(link(n) for n in c["used_in"]) or "nothing yet"
             blocks = [("Examples", f'<div class="cdex">{ex}</div>')] if ex else []
             if rows:
                 blocks.append(("Properties", f'<table class="cdt"><tr><th>Name</th><th>Type</th><th>Default</th></tr>{rows}</table>'))
             if var:
                 blocks.append(("Variants", var))
+            for key, label, dflt in (("slots", "Slots", False), ("parts", "Parts", False), ("css_props", "Theming hooks", True)):
+                if c.get(key):
+                    blocks.append((label, api(c[key], dflt)))
             if tk:
                 blocks.append(("Tokens", f'<p class="ctk">{tk}</p>'))
             blocks.append(("Anatomy", (f'<p>Built from {", ".join(link(n) for n in c["built_from"])}.</p>' if c["built_from"] else "")
-                           + f'<p>Used in {used} · ×{c["uses"]}</p><p class="cm"><code>{e(c["file"])}:{c["line"]}</code></p>'))
+                           + f'<p>Used in {used} · ×{c["uses"]}</p><p class="cm">' + (f'<code>&lt;{e(c["tag"])}&gt;</code> ' if c.get("tag") else "")
+                           + f'<code>{e(c["file"])}:{c["line"]}</code></p>'))
             body_ = "".join(f'<div class="cdb"><h4>{e(h)}</h4><div>{b_}</div></div>' for h, b_ in blocks)
             pills = f'<span class="pill ask">{e(c["kind"])}</span>' + (' <span class="pill drift">unused</span>' if c["uses"] == 0 else "")
             return (f'<article class="cd" data-c="{e(c["name"])}" hidden><p class="cdk">{e(fam_of.get(c["name"], "Components"))}</p>'
@@ -828,7 +835,8 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
                 inner = f'<div class="cts">{"".join(tile(c) for c in members)}</div>'
             html_c += f'<div class="fam" id="{fid}"><h3>{e(fam)} <em>{len(members)}</em></h3>{note}{inner}</div>'
         screens = sorted({c["name"] for c in data.get("components", []) if c["screen"]})
-        html_c += f'<h3>Screens <em>{len(screens)}</em></h3><p class="note">Built from the components above: {e(", ".join(screens))}.</p>'
+        if screens:
+            html_c += f'<h3>Screens <em>{len(screens)}</em></h3><p class="note">Built from the components above: {e(", ".join(screens))}.</p>'
         # Each component's own page: opens in place of the grid, like a library's component page.
         comp_pages = ('<div class="sheet" id="sheet" hidden><div class="panel">'
                       '<a class="back" href="#components" data-close>← All components</a>' + "".join(details) + '</div></div>')

@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: oklch(0.56 0.24 268);
+  --color-ink: #1A1A2E;
+  --radius-card: 0.75rem;
+  --text-hero: 3.5rem;
+  --breakpoint-tablet: 48rem;
+}

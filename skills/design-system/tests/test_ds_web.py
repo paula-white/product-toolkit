@@ -72,7 +72,7 @@ class Extract(unittest.TestCase):
         self.assertEqual(defs["root.--shadow-card"]["kind"], "shadow")
         self.assertEqual(defs["root.--ink"]["modes"][0]["value"], "#FFFFFF")
         use = self.inv["token_usage"]
-        self.assertEqual(use["root.--brand"]["uses"], 2)  # .btn background and its focus ring
+        self.assertEqual(use["root.--brand"]["uses"], 4)  # .btn background, its focus ring, and two in <x-button>
         self.assertNotIn("root.--space-4", use)  # defined, never used
         self.assertEqual(self.inv["undefined_vars"], ["--missing-token"])
 
@@ -145,6 +145,47 @@ class Extract(unittest.TestCase):
             page = fh.read()
         self.assertIn('id="states"', page)
         self.assertIn("removed with nothing in its place", page)
+
+    def test_shadow_root_styles_read_host_as_the_tag(self):
+        views = {r["view"] for r in self.inv["colors"] if r["file"].endswith(("x-button.js", "app-card.ts"))}
+        self.assertIn('x-button[variant="danger"] button', views)   # <style> in the shadow root's innerHTML
+        self.assertIn('app-card[tone="quiet"]', views)                # Lit's static styles = css``
+        self.assertIn("x-button button", views)                       # plain selectors stay inside the element
+        self.assertIn(24.0, [r["value"] for r in self.inv["spacing"] if r["file"].endswith("app-card.ts")])  # var(--hook, 24px)
+        pair = next(c for c in self.inv["contrast"] if c["view"] == "x-button button")
+        self.assertEqual((pair["fg"], pair["bg"], pair["tier"]), ("#FFFFFF", "#3D5AFE", "same rule"))  # fallbacks resolve
+        self.assertIn("x-button button", self.inv["state_summary"]["hover_only"])  # :host(:hover) with no focus style
+
+    def test_custom_elements_are_components(self):
+        by = {c["tag"]: c for c in self.inv["components"]}
+        self.assertEqual(set(by), {"x-button", "app-card"})
+        btn, card = by["x-button"], by["app-card"]
+        self.assertEqual(btn["name"], "XButton")
+        self.assertEqual(btn["doc"], "A button that takes its colours from the theme.")
+        self.assertEqual([p["name"] for p in btn["params"]], ["variant", "disabled", "size"])  # observedAttributes
+        self.assertEqual(btn["variants"], [{"enum": "variant", "cases": ["ghost", "danger", "primary"]}])  # styles, then markup
+        self.assertEqual({x["name"]: x["doc"] for x in btn["slots"]}, {"icon": "An optional leading icon.", "default": "The label."})
+        self.assertEqual([x["name"] for x in btn["parts"]], ["control"])
+        self.assertEqual({h["name"]: h["default"] for h in btn["css_props"]}, {"--x-button-bg": "var(--brand)", "--x-button-fg": "#fff"})
+        self.assertEqual(btn["tokens"], ["root.--brand", "root.--radius-md"])
+        self.assertEqual((btn["uses"], btn["used_in"]), (2, ["AppCard", "index.html"]))
+        params = {p["name"]: p for p in card["params"]}
+        self.assertEqual(list(params), ["heading", "elevated", "tone"])  # @state() is internal
+        self.assertEqual(params["elevated"]["type"], "Boolean · reflected")
+        self.assertEqual(card["variants"], [{"enum": "tone", "cases": ["quiet", "default"]}])  # TS union type
+        self.assertEqual(card["built_from"], ["XButton"])
+        self.assertEqual([h["name"] for h in card["css_props"]], ["--app-card-padding"])
+
+    def test_theming_hooks_are_not_missing_and_show_on_the_page(self):
+        self.assertEqual(self.inv["undefined_vars"], ["--missing-token"])
+        with open(os.path.join(self.out, "index.html")) as fh:
+            page = fh.read()
+        self.assertIn('data-c="XButton"', page)
+        self.assertIn("Theming hooks", page)
+        self.assertIn("&lt;x-button&gt;", page)
+        self.assertNotIn("Screens <em>0</em>", page)
+        with open(os.path.join(self.out, "inventory.md")) as fh:
+            self.assertIn("## Custom elements", fh.read())
 
     def test_runtime_custom_properties_are_not_missing(self):
         self.assertNotIn("--glow-x", self.inv["undefined_vars"])  # set with style.setProperty in Card.jsx
@@ -221,6 +262,15 @@ class Audit(unittest.TestCase):
         self.assertIn("**breakpoint**: 600px", out)
         self.assertNotIn("New.css:6", out)  # var(--brand) is the system
         self.assertNotIn("New.css:7", out)  # var(--space-4) resolves to 16
+
+    def test_css_inside_a_component_is_checked_as_css(self):
+        with open(os.path.join(self.repo, "src", "components", "x-chip.js"), "w") as fh:
+            fh.write("const sheet = new CSSStyleSheet()\nsheet.replaceSync(`\n  :host { color: #3D5AFF; padding: 13px; }\n`)\n"
+                     "class XChip extends HTMLElement {}\ncustomElements.define('x-chip', XChip)\nconst c = '#123'\n")
+        out = self.audit().stdout
+        self.assertIn("x-chip.js:3` **colour**: literal #3D5AFF: nearest token `var(--brand)`", out)
+        self.assertIn("x-chip.js:3` **spacing**: 13px", out)
+        self.assertIn("x-chip.js:7` **colour**: literal #123", out)  # quoted in JS: still a colour
 
     def test_exact_token_colour_suggests_the_variable(self):
         with open(os.path.join(self.repo, "src", "components", "Card.jsx"), "a") as fh:

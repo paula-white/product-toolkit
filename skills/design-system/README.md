@@ -83,7 +83,8 @@ python3 scripts/ds_web.py audit path/to/site --tokens path/to/site/design-system
 | | Create (from a seed) | Extract and audit (from code) |
 |---|---|---|
 | SwiftUI | `Tokens.swift` | Supported |
-| Web: CSS, SCSS, Less, React, HTML, Vue, Svelte | `tokens.css` | Supported (Tailwind planned) |
+| Web: CSS, SCSS, Less, React, HTML, Vue, Svelte, web components | `tokens.css` | Supported |
+| Tailwind 3 and 4 | | Supported: config or `@theme`, and every utility class |
 | Any tool | `tokens.json` (W3C design tokens) | |
 
 ## Folder
@@ -93,7 +94,8 @@ SKILL.md            Instructions Claude follows
 references/         How to judge drift versus deliberate choices
 scripts/ds_create.py Builds a system from a seed (no code needed)
 scripts/ds_swift.py SwiftUI scanner and audit
-scripts/ds_web.py   Web scanner and audit (CSS, React, HTML)
+scripts/ds_web.py   Web scanner and audit (CSS, React, HTML, web components)
+scripts/ds_tailwind.py Tailwind: the theme and utility classes, for ds_web.py
 scripts/ds_core.py  Shared: colour maths, drift, the docs page
 templates/          seed.json, design-system.json, DESIGN-SYSTEM.md, brand.json to start from
 examples/           Output generated from the sample app
@@ -102,6 +104,7 @@ tests/              Tests and the fictional sample apps (SwiftUI and web)
 
 ## Limits
 
+- Tailwind configs are read as text, not run: values built in JavaScript (functions, imported presets, plugins) aren't seen. Class names assembled at runtime from pieces (`bg-${color}-500`) can't be read, as in Tailwind itself.
 - The scanners use pattern matching, not a compiler or a browser: the web scanner doesn't know which rules win the cascade, or values computed in JavaScript. It can miss values built in unusual ways; Claude spot-checks findings before reporting them.
 - Created components are HTML stand-ins built from the tokens, for judging the system; they aren't production components.
 - The docs page shows values, not rendered native components. Spring animations are approximated in the browser.

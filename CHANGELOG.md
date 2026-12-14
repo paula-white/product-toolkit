@@ -4,6 +4,12 @@
 
 ### design-system
 
+- Tailwind 3 and 4: the theme from `tailwind.config.*` (read as text, never run) or `@theme`, Tailwind's default theme from the project's `node_modules` or a bundled copy, and every utility class in `class`, `className`, `:class`, `cn()`/`clsx()`, `cva()`, `tw``` and `@apply`, counted as values and as uses of the theme. Contrast and focus checks read each element's class list. The audit names the class to use for an arbitrary value and flags default-palette colours outside the system.
+- Web: `oklch()` colours, and bare HSL channels (`--primary: 222 47% 11%`) as colour tokens.
+- Audit findings are listed in file and line order.
+- Web components: styles in Lit's `css```, a shadow root's `<style>`, constructable stylesheets and Stencil's `styleUrl` are read, with `:host` as the element's own tag and other selectors scoped inside it. Each custom element is a component: attributes and properties, variants, slots, parts, theming hooks (CSS custom properties read with a fallback, no longer reported as missing), tokens, and where it's used. A Custom elements section in the inventory.
+- Audit: CSS inside JavaScript (`css```, styled-components, `<style>` and `style=""` in templates) is checked as CSS, so a colour written there is no longer missed.
+- Web: a `var()` fallback that is itself a `var()` resolves.
 - Decisions: `"decisions"` in design-system.json records a count the team has settled on (`"type": {"keep": 12, "why": …, "date": …}`). That section shows their number and reason instead of the benchmark, and "On target" or how many to go.
 - Web: a States section and health-check findings for focus removed with nothing in its place (WCAG 2.4.7), focus rings under 3:1 (1.4.11), the number of focus styles, hover without focus, hover colours and disabled styles.
 - Web support: `ds_web.py extract` and `audit` for CSS, SCSS, Less, React, HTML, Vue and Svelte. Custom properties as tokens with var() usage, rem converted to px, rgba/hsl split into colour and alpha, a Breakpoints section, and audit hints that name the `var()` to use.
