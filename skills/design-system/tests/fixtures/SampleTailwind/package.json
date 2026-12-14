@@ -1,0 +1,1 @@
+{ "name": "sample-tailwind", "private": true, "devDependencies": { "tailwindcss": "^3.4.0" } }

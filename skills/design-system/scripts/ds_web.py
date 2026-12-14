@@ -20,7 +20,8 @@ css``, <style> in a shadow root's template and constructable stylesheets, with
 component (attributes, properties, variants, slots, parts, the CSS custom
 properties it exposes). rem is converted to px at the root size (16 unless the
 code sets html { font-size }), so 0.875rem and 14px count as one size.
-Tailwind classes aren't read yet.
+Tailwind is read too (ds_tailwind.py): the theme from tailwind.config.* or
+@theme, and every utility class, as the same records.
 
 Standard library only. Never writes inside <repo>.
 """
@@ -37,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ds_core import (WEIGHTS, delta_e, fmt, histogram_md, line_of, nearest,  # noqa: E402
                      render_html, to_hex)
 import ds_create  # noqa: E402,F401  contrast()
+import ds_tailwind as tw  # noqa: E402
 
 STYLE_EXT = (".css", ".scss", ".less", ".pcss")
 MARKUP_EXT = (".html", ".htm", ".vue", ".svelte", ".astro")
@@ -50,7 +52,7 @@ LEN = re.compile(r"(" + NUMS + r")(px|rem|em|%|vh|vw|vmin|vmax|ch|ex)?(?![\w-])"
 WEIGHT_NAMES = {v: k for k, v in WEIGHTS.items()}
 WEIGHT_WORDS = {"normal": "regular", "bold": "bold", "lighter": "light", "bolder": "bold"}
 CSS_NAMED = {"white": "#FFFFFF", "black": "#000000"}
-COLOR_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?)\([^()]*\)|\b(?:white|black)\b")
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch)\([^()]*\)|\b(?:white|black)\b")
 MOTION_EASE = re.compile(r"\b(ease(?:-in-out|-in|-out)?|linear|step-start|step-end|steps\([^)]*\)|cubic-bezier\([^)]*\))")
 
 
@@ -190,12 +192,20 @@ def parse_color(s):
             return None
         a = int(h[6:8], 16) / 255 if len(h) == 8 else None
         return "#" + h[:6].upper(), (round(a, 2) if a is not None and a < 1 else None)
-    m = re.match(r"(rgba?|hsla?)\((.*)\)$", low)
+    m = re.match(r"(rgba?|hsla?|oklch)\((.*)\)$", low)
     if not m:
         return None
     parts = [p for p in re.split(r"[\s,/]+", m.group(2).strip()) if p]
     if len(parts) < 3 or any("var(" in p for p in parts):
         return None
+    if m.group(1) == "oklch":  # Tailwind 4's palette and modern CSS
+        try:
+            L = float(parts[0][:-1]) / 100 if parts[0].endswith("%") else float(parts[0])
+            C = float(parts[1][:-1]) / 100 * 0.4 if parts[1].endswith("%") else float(parts[1])
+            a = (float(parts[3][:-1]) / 100 if parts[3].endswith("%") else float(parts[3])) if len(parts) > 3 else 1
+            return ds_create.oklch_hex(L, C, float(re.sub(r"deg$", "", parts[2]))), (round(a, 2) if a < 1 else None)
+        except ValueError:
+            return None
     try:
         num = lambda p, scale: float(p[:-1]) / 100 * scale if p.endswith("%") else float(re.sub(r"deg$", "", p))
         a = num(parts[3], 1) if len(parts) > 3 else 1
@@ -704,7 +714,7 @@ def collect(sources):
     return ctx, default_family or "system"
 
 
-def site_style(sources, ctx, default_family):
+def site_style(sources, ctx, default_family, hints=None):
     """How the site itself looks, so the docs page can wear it: page colours, fonts, heading treatment,
     the accent its links and buttons use, and its navigation. Keys are left out when the code doesn't say."""
     from ds_core import hex_to_lab
@@ -740,12 +750,14 @@ def site_style(sources, ctx, default_family):
         return c[0] if c and c[1] is None else None  # translucent fills depend on what's behind them
 
     out = {}
-    bg, fg = colour(first("base", "background-color", "background")), colour(first("base", "color"))
+    hints = hints or {}
+    bg = colour(first("base", "background-color", "background")) or hints.get("bg")
+    fg = colour(first("base", "color")) or hints.get("fg")
     bg = bg or "#FFFFFF"  # no background set: the browser's own white is what people see
     out["bg"] = bg
     out["fg"] = fg if fg and delta_e(fg, bg) > 30 else ("#FFFFFF" if hex_to_lab(bg)[0] < 55 else "#111111")
     fam = first("base", "font-family")
-    out["body_font"] = first_family(fam) if fam and first_family(fam) else default_family
+    out["body_font"] = first_family(fam) if fam and first_family(fam) else hints.get("body_font") or default_family
     hf = first("heading", "font-family")
     out["heading_font"] = first_family(hf) if hf and first_family(hf) else out["body_font"]
     w = weight_name(first("heading", "font-weight") or "")
@@ -764,6 +776,7 @@ def site_style(sources, ctx, default_family):
             from ds_create import contrast as cr
             return cr(h, bg) >= 3 and h not in (bg,)
         pool = [h for h, _ in cand.most_common() if ok(h) and chroma(h) > 12]
+        pool = pool or [h for h in hints.get("actions", []) if ok(h) and chroma(h) > 12]
         if not pool:
             lit = Counter()
             for rel, text in sources.items():
@@ -789,6 +802,8 @@ def site_style(sources, ctx, default_family):
 
 def token_kind(name, value, ctx):
     v = ctx.resolve(value).strip()
+    if re.fullmatch(r"(\d+(?:\.\d+)?)(?:deg)?\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%", v):
+        v = f"hsl({v})"  # bare HSL channels, for hsl(var(--primary)): the shadcn/ui and Tailwind pattern
     if parse_color(v) or v.lower() in CSS_NAMED:
         return "color", parse_color(v)[0] if parse_color(v) else v
     if re.fullmatch(r"(" + NUMS + r")(px|rem|ms|s)?", v):
@@ -813,7 +828,15 @@ def cmd_extract(args):
         args.exclude = list(args.exclude) + [h for h in system.get("hidden", []) if not h.startswith("view:")]
     sources = read_all(root, args.exclude)
     ctx, default_family = collect(sources)
-    site = site_style(sources, ctx, default_family)
+    twv = tw.detect(root, sources)
+    theme = tw.Theme(twv, root, ctx, parse_color) if twv else None
+    hints = {}
+    if theme:
+        sans = theme.ns["fontFamily"].get("sans", "").split(",")[0].strip().strip("'\"")
+        if default_family == "system" and sans and not sans.startswith(("ui-", "system-ui")):
+            default_family = sans  # preflight sets the page in the theme's sans
+        hints = dict(tw.page_hints(sources, theme), actions=tw.action_colours(sources, theme))
+    site = site_style(sources, ctx, default_family, hints)
     ctx.page_bg = site["bg"]
     # A stylesheet that gives its page its own background (body.blog-page-active, .blog-page) is
     # read against that background, not the site's.
@@ -848,6 +871,7 @@ def cmd_extract(args):
                 scan_block(rel, lines_of, stack, decls, ctx, inv, default_family, host)
             if kind == "sheet":
                 breakpoints(rel, lines_of, css, inv, ctx)
+    twscan = tw.scan(sources, theme, ctx, inv, default_family, {"contrast": ds_create.contrast, "blend": blend}) if theme else None
 
     # One breakpoint written as max-width 767 and min-width 768 (or 769) is one breakpoint.
     # A max-width ends where the min-width just above it begins, so it belongs to that one.
@@ -873,6 +897,27 @@ def cmd_extract(args):
                 if "$" + m.group(1) in ctx.tokens:
                     usage["scss.$" + m.group(1)] += 1
                     used_in["scss.$" + m.group(1)].add(rel)
+    if twscan:
+        usage.update(twscan.usage)
+        for k, v in twscan.used_in.items():
+            used_in[k] |= v
+        # The project's own theme keys (tailwind.config) and the default-palette colours it uses are its tokens.
+        kinds = {"colors": "color", "spacing": "number", "fontSize": "number", "borderRadius": "number", "screens": "number",
+                 "fontFamily": "font", "boxShadow": "shadow"}
+        for (ns, key), t in theme.tokens.items():
+            if not t["token"].startswith("tw.") or ns not in kinds:
+                continue
+            c = theme.color(t["raw"]) if ns == "colors" else None
+            px = theme.length(t["raw"]) if kinds[ns] == "number" else None
+            resolved = c[0] if c else fmt(px) if px is not None else str(t["raw"])[:80]
+            if ns == "colors" and not c:
+                continue
+            inv["token_defs"].append({"file": t["file"], "line": t["line"], "value": t["token"], "code": f"{key}: {t['raw']}"[:160],
+                                      "kind": kinds[ns], "doc": "", "resolved": resolved, "selector": t["selector"], "modes": []})
+        for key, hx in sorted(twscan.palette_used.items()):
+            inv["token_defs"].append({"file": "tailwindcss", "line": 0, "value": "tw.color-" + key, "code": f"{key}: {hx}",
+                                      "kind": "color", "doc": "Tailwind default palette", "resolved": hx,
+                                      "selector": "default theme", "modes": []})
     for name, raw in ctx.tokens.items():
         kind, resolved = token_kind(name, raw, ctx)
         if not kind:
@@ -896,6 +941,8 @@ def cmd_extract(args):
     data["root_px"] = ctx.root_px
     data["undefined_vars"] = undefined
     data["site_style"] = site
+    if theme:
+        data["tailwind"] = {"version": theme.version, "config": theme.config, "palette": theme.palette}
     st = state_summary(inv["states"], site["bg"], ctx.file_bg)
     data["state_summary"] = {"removed": st["removed"], "global_kill": st["global_kill"], "weak": st["weak"],
                              "rings": st["rings"].most_common(), "hover_only": st["hover_only"],
@@ -908,6 +955,10 @@ def cmd_extract(args):
     md = ["# Design system inventory", "",
           f"`{os.path.basename(root)}` · {len(sources)} files scanned ({', '.join(f'{n} {k}' for k, n in kinds.most_common())}). "
           f"rem counted at {fmt(ctx.root_px)}px.", ""]
+    if theme:
+        md += [f"Tailwind {theme.version}: theme from {('`' + theme.config + '`') if theme.config else '@theme' if theme.version == 4 else 'the defaults'}; "
+               f"colours from the {theme.palette}. Utility classes count as uses: `p-4` is 16px of padding, `bg-brand` a use of the brand colour, "
+               "`md:` a breakpoint. Arbitrary values (`p-[13px]`, `bg-[#3d5afe]`) are the literals.", ""]
     md += ["## Tokens the code already defines", ""]
     defs = inv["token_defs"]
     if defs:
@@ -1053,6 +1104,9 @@ def cmd_audit(args):
 
     sources = read_all(root, [])
     ctx, _ = collect(sources)
+    twv = tw.detect(root, sources)
+    theme = tw.Theme(twv, root, ctx, parse_color) if twv else None
+    tw_added = defaultdict(set)  # file -> added lines, checked for Tailwind classes after the loop
     css_lines = {}  # script file -> lines that are CSS (css``, styled``, <style> and style="" in templates)
     for rel, text in sources.items():
         if rel.endswith(SCRIPT_EXT):
@@ -1066,12 +1120,16 @@ def cmd_audit(args):
             continue
         if any(part in SKIP_DIRS for part in f.split("/")):
             continue
+        if theme and f in sources:
+            tw_added[f].add(ln)
         code = strip_css_comments(t)
         dm = re.match(r"\s*(--[\w-]+|\$[\w-]+)\s*:", code)
         if dm:
             continue  # a token definition, not a use
         js = f.endswith(SCRIPT_EXT) and ln not in css_lines.get(f, ())
         for cm in COLOR_RE.finditer(code):
+            if theme and code[cm.start() - 1:cm.start()] in ("[", ":") and re.search(r"[\w-]-\[(?:color:)?$", code[:cm.start()]):
+                continue  # bg-[#3d5afe]: the Tailwind check below names the class to use
             if cm.group(0).lower() in CSS_NAMED or (js and not re.search(r"['\"`]\s*$", code[:cm.start()]) and not cm.group(0).startswith(("rgb", "hsl"))):
                 continue
             c = parse_color(cm.group(0))
@@ -1106,6 +1164,11 @@ def cmd_audit(args):
                 if scale and v not in scale:
                     findings.append((f, ln, cat, f"{fmt(v)}px not in scale; nearest {nearest(v, scale)}", t.strip()))
 
+    for f, lines in tw_added.items():
+        src_lines = sources[f].split("\n")
+        for ln, cat, msg in tw.audit(f, sources[f], lines, theme, ds, delta_e, nearest, fmt):
+            findings.append((f, ln, cat, msg, src_lines[ln - 1].strip() if ln <= len(src_lines) else ""))
+    findings.sort(key=lambda x: (x[0], x[1]))
     print(f"# Design system audit\n\nLines added since `{args.base}` (plus untracked files): {len(added)}. Findings: {len(findings)}.\n")
     for f, ln, cat, msg, src in findings:
         print(f"- `{f}:{ln}` **{cat}**: {msg}\n  `{src[:140]}`")
