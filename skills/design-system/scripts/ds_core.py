@@ -379,7 +379,10 @@ def gallery_hint(platform, e, n):
            "a page that only exists while you develop, and a script that photographs each component in the browser")
     return ('<div class="empty"><h3>Add pictures of your components</h3>'
             f'<p>With a picture of each, these {n} components show as cards: a page a designer can work from.</p><ol>'
-            '<li>Ask Claude:<span class="ask">Add a component gallery for the design system</span></li>'
+            '<li>Ask Claude:<span class="ask"><span>Add a component gallery for the design system</span>'
+            '<button type="button" class="copy" aria-label="Copy the prompt" title="Copy">'
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+            '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button></span></li>'
             f'<li>Claude adds a gallery for testing only: {e(how)}. It asks before changing your code, works on a branch, '
             'and keeps the gallery out of what you ship.</li>'
             '<li>Run the gallery, then run Discover again. The pictures go in this page\'s <code>components/</code> folder, '
@@ -1106,8 +1109,8 @@ nav a.gh[aria-expanded="true"] i{{transform:rotate(45deg)}}nav a.gh:not(.cur){{o
 .grp:not(.open) .nv{{display:none}}
 .chip.steps{{display:flex}}.chip.steps i{{position:static;flex:1;height:100%}}
 .ctcode{{margin:0;padding:18px;white-space:pre-wrap;word-break:break-word;text-align:left;width:100%}}.ctcode code{{font-size:13px;color:var(--light)}}
-.empty{{max-width:720px;padding:28px 32px;border:1px dashed var(--line);border-radius:20px;margin-bottom:40px}}.empty h3{{margin-top:0}}
-.empty ol{{padding-left:20px}}.empty li{{margin:10px 0}}.empty .ask{{display:block;margin:6px 0;padding:10px 14px;border-radius:12px;background:var(--card);color:var(--light);font-size:14px}}
+.empty{{padding:28px 32px;border:1px dashed var(--line);border-radius:20px;margin-bottom:40px}}.empty h3{{margin-top:0}}
+.empty ol{{padding-left:20px}}.empty li{{margin:10px 0}}.empty .ask{{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0;padding:10px 14px;border-radius:12px;background:var(--card);color:var(--light);font-size:14px}}
 nav .ng{{margin:18px 0 2px}}nav .ng a{{font:600 11px/1 system-ui;letter-spacing:.14em;color:var(--soft);padding:6px 16px}}nav .ng a.on{{background:none;color:var(--acc);outline:none}}
 nav a.fl{{font:400 15px/1.1 -apple-system,system-ui,sans-serif;text-transform:none;letter-spacing:0;padding:6px 16px 6px 28px;color:var(--soft)}}nav a.fl:hover{{color:var(--acc)}}
 main{{padding:0 72px 72px;min-width:0}}section:first-child{{padding-top:72px}}
@@ -1178,6 +1181,7 @@ outline:1px dashed color-mix(in srgb,var(--dark) 85%,transparent);outline-offset
 .ctpic{{position:relative}}.ctpic img{{position:absolute;inset:14px;margin:auto;max-width:calc(100% - 28px);max-height:calc(100% - 28px);height:auto;object-fit:contain}}.ctnone{{font:400 20px var(--d);color:var(--soft)}}
 .ct:hover .ctpic{{border-color:var(--acc)}}.ct:hover b{{color:var(--acc)}}
 .ctn{{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}}.ctn b{{font:400 19px/1 var(--d)}}.ctn>span:not(.pill){{font:italic 15px var(--ed);color:var(--soft)}}
+.copy{{flex:none;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:none;color:var(--soft);cursor:pointer}}.copy:hover{{color:var(--acc)}}.copy.done{{color:var(--acc)}}
 .ctab{{width:100%;border-collapse:collapse;margin:8px 0 48px;font-size:14px}}.ctab th{{text-align:left;font-weight:500;color:var(--soft);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:0 16px 10px 0;border-bottom:1px solid var(--line)}}
 .ctab td{{padding:12px 16px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}}.ctab td:first-child{{width:26%}}.ctab td:nth-child(3){{width:24%}}.ctab td:last-child{{width:70px;padding-right:0;white-space:nowrap}}
 .ctab a{{font:400 17px/1.2 var(--d);color:inherit;text-decoration:none}}.ctab a:hover{{color:var(--acc)}}.ctab code{{font-size:12px;color:var(--soft);overflow-wrap:anywhere}}
@@ -1206,6 +1210,9 @@ main{{padding:0 20px 40px}}.tiles{{grid-template-columns:repeat(2,1fr)}}.spec{{g
 <main>{body}</main></div>
 <script>
 document.querySelectorAll('.wm').forEach(w=>{{let s=parseFloat(getComputedStyle(w).fontSize);while(w.scrollWidth>w.clientWidth&&s>12){{s-=1;w.style.fontSize=s+'px'}}}});
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',()=>{{const t=b.previousElementSibling.textContent;
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).catch(()=>{{const r=document.createRange();r.selectNodeContents(b.previousElementSibling);const s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('copy');s.removeAllRanges()}});
+  b.classList.add('done');b.title='Copied';setTimeout(()=>{{b.classList.remove('done');b.title='Copy'}},1500)}}));
 const links=[...document.querySelectorAll('nav .nv a[data-k]')];
 const viewOf=h=>/^#(c-|f-|components)/.test(h)?'components':'design';
 const grp=v=>document.querySelector(`.grp[data-view="${{v}}"]`);
