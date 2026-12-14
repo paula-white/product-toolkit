@@ -4,6 +4,8 @@
 
 ### design-system
 
+- Decisions: `"decisions"` in design-system.json records a count the team has settled on (`"type": {"keep": 12, "why": …, "date": …}`). That section shows their number and reason instead of the benchmark, and "On target" or how many to go.
+- Web: a States section and health-check findings for focus removed with nothing in its place (WCAG 2.4.7), focus rings under 3:1 (1.4.11), the number of focus styles, hover without focus, hover colours and disabled styles.
 - Web support: `ds_web.py extract` and `audit` for CSS, SCSS, Less, React, HTML, Vue and Svelte. Custom properties as tokens with var() usage, rem converted to px, rgba/hsl split into colour and alpha, a Breakpoints section, and audit hints that name the `var()` to use.
 - Docs page: each foundation opens with its benchmark (6–10 type sizes, 3–5 radii, 3–5 breakpoints…), the count today, and how many to cut. Web pages wear the site's own colours, fonts, headings and navigation; with nothing to go on the page is plain instead of borrowing a look.
 - Web: contrast check of every text colour against what it sits on (WCAG 2.2 AA, alpha blended, each page's own background), shown on the Colour page and in the health check.

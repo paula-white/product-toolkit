@@ -264,6 +264,7 @@ def scan_block(rel, lines_of, stack, decls, ctx, inv, default_family):
         inv[cat].append(dict({"file": rel, "line": ln, "value": value, "code": extra.pop("code", "")[:160], "view": view}, **extra))
 
     pair_check(rel, lines_of, sel, decls, ctx, inv)
+    state_check(rel, lines_of, sel, decls, ctx, inv)
     font = {}
     for prop, raw, pos in decls:
         if prop.startswith("--") or prop.startswith("$"):
@@ -393,6 +394,69 @@ def pair_check(rel, lines_of, sel, decls, ctx, inv):
     inv["contrast"].append({"file": rel, "line": lines_of(fpos), "value": round(r, 2), "need": need, "pass": r >= need,
                             "fg": fc[0] + (f" @{fmt(fc[1])}" if fc[1] is not None else ""), "bg": under, "tier": tier,
                             "view": sel.split(",")[0].strip()[:60], "code": f"color: {fv}" + (f"; background: {bv}" if bv else "")})
+
+
+STATE_RE = re.compile(r":(focus-visible|focus-within|focus|hover|active|disabled)\b|\[(disabled|aria-disabled[^\]]*)\]|\.(is-)?disabled\b")
+NO_OUTLINE = re.compile(r"^(?:none|0(?:px)?|transparent)(?:\s*!important)?$")
+
+
+def state_check(rel, lines_of, sel, decls, ctx, inv):
+    """Hover, focus, active and disabled styles, per element (the selector without its state)."""
+    if not sel:
+        return
+    props = {p: re.sub(r"\s*!important$", "", ctx.resolve(v)) for p, v, _ in decls}
+    pos = decls[0][2] if decls else 0
+    for part in re.split(r",(?![^()]*\))", sel):
+        part = part.strip()
+        m = STATE_RE.search(part)
+        base = re.sub(r"\s+", " ", STATE_RE.sub("", part)).strip() or "*"
+        state = (m.group(1) or ("disabled" if m.group(2) or "disabled" in m.group(0) else None)) if m else None
+        if state == "focus-within":
+            continue
+        kill = NO_OUTLINE.match(props.get("outline", "x")) or NO_OUTLINE.match(props.get("outline-width", "x")) or props.get("outline-style") == "none"
+        ring = {k: v for k, v in props.items() if k in ("outline", "outline-color", "outline-offset", "outline-width", "box-shadow", "border-color", "text-decoration")
+                and not NO_OUTLINE.match(v)}
+        if state in ("focus", "focus-visible") or (state is None and kill):
+            inv["states"].append({"file": rel, "line": lines_of(pos), "value": state or "base", "base": base, "removes": bool(kill),
+                                  "ring": "; ".join(f"{k}: {v}" for k, v in sorted(ring.items())), "view": part[:60],
+                                  "code": "; ".join(f"{k}: {v}" for k, v in props.items())[:160]})
+        elif state in ("hover", "active", "disabled"):
+            cols = [parse_color(c.group(0)) for k, v in props.items() if "color" in k or k == "background" for c in COLOR_RE.finditer(v)]
+            inv["states"].append({"file": rel, "line": lines_of(pos), "value": state, "base": base, "view": part[:60],
+                                  "colors": [c[0] + (f" @{fmt(c[1])}" if c[1] is not None else "") for c in cols if c],
+                                  "opacity": props.get("opacity"), "code": "; ".join(f"{k}: {v}" for k, v in props.items())[:160]})
+
+
+def state_summary(states, page_bg, file_bg=None):
+    """Focus rings removed with nothing in their place (WCAG 2.4.7), rings that don't stand out (1.4.11),
+    how many focus and disabled styles there are, and hover colours."""
+    by = defaultdict(list)
+    for r in states:
+        by[r["base"]].append(r)
+    has_ring = lambda rs: any(r["value"] in ("focus", "focus-visible") and r["ring"] for r in rs)
+    global_kill = [r for r in states if r.get("removes") and r["value"] in ("base", "focus") and r["base"] in ("*", "a", "button", "input", "html", "body")]
+    removed = []
+    for base, rs in by.items():
+        kills = [r for r in rs if r.get("removes")]
+        if kills and not has_ring(rs) and not (base.endswith(("input", "textarea", "select")) and any("border-color" in (r.get("ring") or "") for r in rs)):
+            removed.append(kills[0])
+    rings = Counter(r["ring"] for r in states if r["value"] in ("focus", "focus-visible") and r["ring"])
+    weak = []
+    for r in states:
+        if r["value"] in ("focus", "focus-visible") and r["ring"]:
+            m = COLOR_RE.search(r["ring"])
+            c = parse_color(m.group(0)) if m else None
+            if c:
+                bg = (file_bg or {}).get(r["file"], page_bg)
+                seen = blend(c[0], c[1], bg) if c[1] is not None else c[0]
+                ratio = ds_create.contrast(seen, bg)
+                if ratio < 3:
+                    weak.append(dict(r, ratio=round(ratio, 2)))
+    hover_only = sorted(b for b, rs in by.items() if any(r["value"] == "hover" for r in rs) and not any(r["value"] in ("focus", "focus-visible") for r in rs))
+    disabled = Counter(r.get("opacity") or ", ".join(r.get("colors", [])) or "other" for r in states if r["value"] == "disabled")
+    hover_cols = Counter(c for r in states if r["value"] == "hover" for c in r.get("colors", []))
+    return {"removed": removed, "global_kill": global_kill, "rings": rings, "weak": weak, "hover_only": hover_only,
+            "disabled": disabled, "hover_colors": hover_cols, "focus_rules": sum(1 for r in states if r["value"] in ("focus", "focus-visible"))}
 
 
 def decls_get(decls, prop):
@@ -627,6 +691,11 @@ def cmd_extract(args):
     data["root_px"] = ctx.root_px
     data["undefined_vars"] = undefined
     data["site_style"] = site
+    st = state_summary(inv["states"], site["bg"], ctx.file_bg)
+    data["state_summary"] = {"removed": st["removed"], "global_kill": st["global_kill"], "weak": st["weak"],
+                             "rings": st["rings"].most_common(), "hover_only": st["hover_only"],
+                             "disabled": st["disabled"].most_common(), "hover_colors": st["hover_colors"].most_common(),
+                             "focus_rules": st["focus_rules"]}
     with open(os.path.join(args.out, "inventory.json"), "w") as fh:
         json.dump(data, fh, indent=1)
 
@@ -701,6 +770,25 @@ def cmd_extract(args):
         md += [f"| `{c['file']}:{c['line']}` {c['view']} | {c['fg']} | {c['bg']} | {c['value']}:1 | {c['need']}:1 | {c['tier']} |"
                for c in sorted(cfail, key=lambda c: (c["tier"] != "same rule", c["value"]))]
         md.append("")
+    ss = data["state_summary"]
+    md += ["## Interaction states", "",
+           f"{ss['focus_rules']} focus styles, {sum(c for _, c in ss['hover_colors'])} hover colours, {sum(c for _, c in ss['disabled'])} disabled styles.", ""]
+    if ss["global_kill"]:
+        md += ["**Focus outline removed for everything:** " + ", ".join(f"`{r['file']}:{r['line']}` ({r['view']})" for r in ss["global_kill"])
+               + ". Keyboard users lose track of where they are unless every control brings its own focus style (WCAG 2.4.7).", ""]
+    if ss["removed"]:
+        md += [f"**Focus removed with nothing in its place** ({len(ss['removed'])}, WCAG 2.4.7):", ""] + \
+              [f"- `{r['file']}:{r['line']}` {r['view']}" for r in ss["removed"]] + [""]
+    if ss["weak"]:
+        md += ["**Focus rings that don't stand out** (under 3:1 against the page, WCAG 1.4.11): " +
+               ", ".join(f"`{r['file']}:{r['line']}` {r['ratio']}:1" for r in ss["weak"]), ""]
+    if ss["rings"]:
+        md += [f"**{len(ss['rings'])} different focus styles** (one is usual):", ""] + [f"- {k} ×{c}" for k, c in ss["rings"]] + [""]
+    if ss["hover_only"]:
+        md += [f"**Hover with no focus style** ({len(ss['hover_only'])}): they rely on the browser's default ring, so keyboard users get a different cue from mouse users: "
+               + ", ".join(f"`{b}`" for b in ss["hover_only"][:30]) + (" …" if len(ss["hover_only"]) > 30 else ""), ""]
+    if ss["disabled"]:
+        md += ["**Disabled styles:** " + ", ".join(f"{k} ×{c}" for k, c in ss["disabled"]), ""]
     with open(os.path.join(args.out, "inventory.md"), "w") as fh:
         fh.write("\n".join(md))
 

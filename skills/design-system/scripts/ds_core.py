@@ -7,6 +7,7 @@ records and hands them to render_html.
 Standard library only.
 """
 import fnmatch
+import html as H
 import glob
 import math
 import os
@@ -231,12 +232,28 @@ BENCH = {"type": (6, 10, "sizes", 1), "spacing": (8, 10, "steps", 2), "shape": (
          "opacity": (4, 6, "steps", 0.03), "breakpoints": (3, 5, "widths", 16)}
 
 
-def bench_html(key, cnt, extra=""):
-    """One line under a section's title: what good looks like, what this product has, and how many to cut."""
+def bench_html(key, cnt, extra="", decision=None):
+    """One line under a section's title: what good looks like, what this product has, and how many to cut.
+    A decision from design-system.json ("decisions": {"type": {"keep": 12, "why": "...", "date": "..."}})
+    replaces the general benchmark with the product's own number, until someone changes or removes it."""
     lo, hi, unit, tol = BENCH[key]
     have = len(cnt)
     once = sum(1 for c in cnt.values() if c == 1)
     near = len(probable_drift(cnt, tol)) if tol else 0
+    keep = None
+    if isinstance(decision, dict):
+        keep = decision.get("keep", next((v for v in decision.values() if isinstance(v, int) and not isinstance(v, bool)), None))
+    if keep is not None:
+        why = " · ".join(H.escape(str(x)) for x in (decision.get("date"), decision.get("why")) if x)
+        if have <= keep:
+            verdict = "<b>On target.</b>"
+        else:
+            hints = [f"{once} used only once" if once else "", f"{near} next to a more common value" if near else ""]
+            hints = " and ".join(h for h in hints if h)
+            verdict = f"<b>{have - keep} to go.</b>" + (f" Start with these: {hints}." if hints else "")
+        return (f'<p class="bench"><span class="pill drift">Your decision</span><span>{keep} {unit}</span>'
+                f'<span class="dim">Code has {have}.</span><span>{verdict}{extra}</span>'
+                + (f'<span class="dim">{why}</span>' if why else "") + '</p>')
     if have <= hi:
         verdict = "<b>In range.</b>" + (f" {once} used only once." if once else "")
     else:
@@ -355,6 +372,9 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
                        ".effect .rule>p:first-of-type,nav .soon{font-style:normal}"))
     site_css += (".cpairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}.cpair{display:flex;gap:14px;align-items:center;font-size:13px}"
                  ".cdemo{width:64px;height:64px;border-radius:14px;display:grid;place-items:center;font:600 22px/1 var(--d);box-shadow:inset 0 0 0 1px var(--line);flex:none}")
+    site_css += (".rings{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px 16px}.ring{display:flex;flex-direction:column;gap:6px;font-size:12px}"
+                 ".rdemo{all:unset;box-sizing:border-box;display:grid;place-items:center;height:64px;border-radius:12px;border:1px solid transparent;background:var(--card);font:600 20px/1 var(--d);margin:6px}"
+                 ".notes{padding-left:20px}.notes li{margin:6px 0}")
     site_css += (".bench{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:-28px 0 40px;padding:14px 18px;"
                  "border:1px solid var(--line);border-radius:16px;max-width:900px}.bench>span{margin:0}")
     pill = lambda text, tone="": f'<span class="pill {tone}">{e(text)}</span>'
@@ -401,6 +421,17 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
         findings.append(("Contrast", f"{len(cfail)} of {len(cons)} text colours fail WCAG AA against what they sit on"
                          + (f" ({len(sure)} where the rule sets both colours)" if sure and len(sure) < len(cfail) else "")
                          + ". Worst: " + "; ".join(f"{e(c['fg'])} on {e(c['bg'])} {c['value']}:1 <span class=dim>{e(file_of(c))}</span>" for c in worst) + ".", "warn"))
+
+    ss = data.get("state_summary")
+    if ss:
+        for r in ss["global_kill"]:
+            findings.append(("Focus", f"The focus outline is removed for every <code>{e(r['base'])}</code>. Keyboard users lose their place unless each control brings its own. <span class=dim>{e(file_of(r))}</span>", "warn"))
+        if ss["removed"]:
+            findings.append(("Focus", f"{len(ss['removed'])} removed with nothing in its place (WCAG 2.4.7): " + ", ".join(f"<code>{e(r['view'])}</code> <span class=dim>{e(file_of(r))}</span>" for r in ss["removed"][:6]) + ".", "warn"))
+        if ss["weak"]:
+            findings.append(("Focus", f"{len(ss['weak'])} focus rings are under 3:1 against the page (WCAG 1.4.11): " + ", ".join(f"{r['ratio']}:1 <span class=dim>{e(file_of(r))}</span>" for r in ss["weak"][:6]) + ".", "warn"))
+        if len(ss["rings"]) > 2:
+            findings.append(("Focus", f"{len(ss['rings'])} different focus styles; one, used everywhere, is easier to learn and to keep visible.", "ask"))
 
     def drift_for(recs, tol, label):
         cnt = Counter(r["value"] for r in recs if isinstance(r["value"], float))
@@ -684,6 +715,24 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
     sec.append(("motion", "Motion", (f"{len(mo)} timings.", "Hover to play."),
                 f'<button class="cta" onclick="document.body.classList.toggle(\'playall\')">Play all <i>→</i></button><div class="mos">{"".join(rows)}</div>'))
 
+    # ---- interaction states (web)
+    if ss and (ss["focus_rules"] or ss["hover_colors"] or ss["disabled"]):
+        rings = "".join(f'<div class="ring"><button class="rdemo" tabindex="-1" style="{e(k)}">Aa</button><code>{e(k)}</code><span>×{c}</span></div>' for k, c in ss["rings"])
+        hov = "".join(f'<div class="mini"><div class="chip check"><i style="background:{e(k.split(" @")[0])};opacity:{k.split(" @")[1] if " @" in k else 1}"></i></div><code>{e(k)}</code><span>×{c}</span></div>' for k, c in ss["hover_colors"][:40])
+        dis = ", ".join(f"<code>{e(str(k))}</code> ×{c}" for k, c in ss["disabled"])
+        fails = "".join(f"<li><code>{e(r['view'])}</code> <span class=dim>{e(file_of(r))}</span></li>" for r in ss["removed"])
+        weak = "".join(f"<li><code>{e(r['ring'])}</code> {r['ratio']}:1 <span class=dim>{e(file_of(r))}</span></li>" for r in ss["weak"])
+        bench = (f'<p class="bench"><span class="pill ask">Recommended</span><span>One focus style, at least 3:1 against what it sits on, wherever the outline is removed (WCAG 2.4.7, 1.4.11)</span>'
+                 f'<span class="dim">You have {len(ss["rings"])}.</span><span><b>{len(ss["removed"]) + len(ss["global_kill"])} removed with nothing in place, {len(ss["weak"])} too faint.</b></span></p>')
+        sec.append(("states", "States", (f"{len(ss['rings'])} focus styles.", f"{len(ss['hover_only'])} have hover but no focus style." if ss["hover_only"] else "Every hover has a focus style."),
+                    bench
+                    + (f'<h3>Focus removed <em>{len(ss["removed"])}</em></h3><p class="note">The outline is switched off and nothing replaces it: a keyboard user can\'t see where they are.</p><ul class="notes">{fails}</ul>' if fails else "")
+                    + (f'<h3>Too faint <em>{len(ss["weak"])}</em></h3><ul class="notes">{weak}</ul>' if weak else "")
+                    + (f'<h3>Focus styles <em>{len(ss["rings"])}</em></h3><p class="note">Each one drawn on a sample. Pick one and use it everywhere.</p><div class="rings">{rings}</div>' if rings else "")
+                    + (f'<h3>Hover only <em>{len(ss["hover_only"])}</em></h3><p class="note">These change on hover but have no focus style of their own, so they fall back on the browser\'s default ring: keyboard users get a different cue from mouse users.</p><p class="dim">' + e(", ".join(ss["hover_only"][:60])) + (" …" if len(ss["hover_only"]) > 60 else "") + "</p>" if ss["hover_only"] else "")
+                    + (f'<h3>Hover colours <em>{len(ss["hover_colors"])}</em></h3><div class="minis">{hov}</div>' if hov else "")
+                    + (f'<h3>Disabled</h3><p>{dis}. One look for disabled, used everywhere, reads as one state.</p>' if dis else "")))
+
     # ---- breakpoints (web)
     bp = Counter(r["value"] for r in data.get("breakpoints", []))
     if bp:
@@ -791,11 +840,14 @@ def render_html(data, root, out, usage, used_in, brand=None, system=None, platfo
     text_cnt = Counter(r["size"] for r in fonts if isinstance(r["size"], float) and not r.get("icon") and not r.get("emoji"))
     sh_cnt = Counter((r["value"], r.get("color")) for r in data.get("shadows", []))
     grid = sum(c for v, c in sp.items() if v % 4 == 0) / max(1, sum(sp.values()))
-    benches = {"type": bench_html("type", text_cnt), "spacing": bench_html("spacing", sp, f" {grid:.0%} on the 4pt grid; aim for 90%." if sp else ""),
-               "shape": bench_html("shape", rd), "elevation": bench_html("elevation", sh_cnt) if sh_cnt else "",
-               "opacity": bench_html("opacity", op) if op else ""}
+    dec = (system or {}).get("decisions", {})
+    benches = {"type": bench_html("type", text_cnt, decision=dec.get("type")),
+               "spacing": bench_html("spacing", sp, f" {grid:.0%} on the 4pt grid; aim for 90%." if sp else "", dec.get("spacing")),
+               "shape": bench_html("shape", rd, decision=dec.get("shape")),
+               "elevation": bench_html("elevation", sh_cnt, decision=dec.get("elevation")) if sh_cnt else "",
+               "opacity": bench_html("opacity", op, decision=dec.get("opacity")) if op else ""}
     if data.get("breakpoints"):
-        benches["breakpoints"] = bench_html("breakpoints", Counter(r["value"] for r in data["breakpoints"]))
+        benches["breakpoints"] = bench_html("breakpoints", Counter(r["value"] for r in data["breakpoints"]), decision=dec.get("breakpoints"))
     sec = [(k, t, kick, (benches.get(k, "") + h) if isinstance(h, str) else h) for k, t, kick, h in sec]
 
     # ---- page
